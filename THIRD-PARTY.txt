@@ -1,4 +1,4 @@
-Rampages GTA6 1.0.1 | Third-party credits and notices
+Rampages GTA6 1.0.2 | Third-party credits and notices
 
 ViceHook SDK
 https://github.com/0x000NULL/vicehook

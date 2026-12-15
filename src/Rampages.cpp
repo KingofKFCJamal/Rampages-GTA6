@@ -146,7 +146,7 @@ void prepareWrap(Object obj){
 }
 Vector3 shellCenter{};
 void nativeBeacon(Vector3 anchor,float angle,bool completed){
- if(wrapMode==2 || !pickup.valid()) return;
+ if(!pickup.valid()) return;
  anchor.x+=skullCenter.x*cosf(angle)-skullCenter.y*sinf(angle);
  anchor.y+=skullCenter.x*sinf(angle)+skullCenter.y*cosf(angle);
  anchor.z+=skullCenter.z;
@@ -834,11 +834,6 @@ void idle(Ped p,int press){
  const bool completed=(ledger.mask&(1u<<id))!=0;
  // Probe from the player's layer, even when the pickup is already streamed.
  static bool previousStanding=false;
- if(press=='H'){
-   preferred=(preferred+1)%3;
-   removePickup();attempt=0;gate={};
-   announce(preferred==0?"Pickup | Compact crate":preferred==1?"Pickup | Skull 1":"Pickup | Skull 2");
- }
  const bool refresh=!probeAt[id] || previousStanding!=standing || now()-probeAt[id]>=(standing && d<15.f?150u:600u);
  previousStanding=standing;
  if(refresh){
@@ -883,16 +878,7 @@ void idle(Ped p,int press){
      ENTITY::SET_ENTITY_ROTATION(pickup,{0.f,0.f,yaw},2,FALSE);
    else ENTITY::SET_ENTITY_HEADING(pickup,yaw);
  }
- if(press=='J'){
-   removeBeacon();
-   wrapMode=(wrapMode+1)%3;
-   gate={};
- }
  nativeBeacon(anchor,angle,completed);
- if(press=='J'){
-
-   announce(wrapMode==0?"Crystal shell":wrapMode==1?"Light spiral":"Skull only",2.f);
- }
  if(nativeExists(0xF206D80B2D261FB3ull)){
    int red=completed?22:255,green=completed?255:30,blue=completed?205:125;
    Vector3 rim=anchor;
@@ -958,13 +944,13 @@ static void ScriptMain(){
  }
  bool retryHeat=heatStep==0;
  stopCleanup();
- logLine("Rampages: short pickup range v49");
+ logLine("Rampages: short pickup range v50");
  bool readOnce=true;
  for(;;){
    WAIT(0);
    int press=InterlockedExchange(&key,0);
    auto p=PLAYER::PLAYER_PED_ID();
-   if(readOnce && exists(p) && !IS_ENTITY_DEAD(p)){reportBalance(false);readOnce=false;char status[144];snprintf(status,sizeof status,"Rampages v49 | $%d pending | %s",ledger.bank,ledger.sending?"Transfer unconfirmed - claims paused":"B near pickup to claim");announce(status,6.f);}
+   if(readOnce && exists(p) && !IS_ENTITY_DEAD(p)){reportBalance(false);readOnce=false;char status[144];snprintf(status,sizeof status,"Rampages v50 | $%d pending | %s",ledger.bank,ledger.sending?"Transfer unconfirmed - claims paused":"B near pickup to claim");announce(status,6.f);}
    if(recover && exists(p) && !IS_ENTITY_DEAD(p)){
      recoverLegacyLaw(p,recover);recover=0;
    }
@@ -992,7 +978,7 @@ static void ScriptMain(){
  }
 }
 static void OnKey(DWORD k,WORD,BYTE,BOOL,BOOL,BOOL was,BOOL up){
- if(!was&&!up&&(k=='B'||k=='G'||k=='H'||k=='J')) InterlockedExchange(&key,LONG(k));
+ if(!was&&!up&&(k=='B'||k=='G')) InterlockedExchange(&key,LONG(k));
 }
 BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
