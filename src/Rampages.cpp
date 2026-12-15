@@ -13,6 +13,11 @@ constexpr Weapon guns[]={
 };
 constexpr const char* gangs[]={"Cash City","Final Chapter","Guardia","Kingfishers","Kolt & Associates","M7 Mara","La Polilla Negra","San4San"};
 constexpr const char* models[]={"cashcity","finalchapter","guardia","kingfishers","koltandassoc","m7mara","polillanegra","san4san"};
+#include "career.h"
+#include "fanfare.h"
+#pragma comment(lib,"winmm.lib")
+Options config;
+Career stats;
 Ledger ledger;
 bool dirty=false;
 void announce(const char* text,float duration=3.5f){
@@ -25,7 +30,8 @@ void announce(const char* text,float duration=3.5f){
 bool save(){
  auto file=pluginPath("Rampages.dat"),tmp=file+".new";
  std::ofstream out(tmp);
- out<<"RP2 "<<ledger.mask<<" "<<ledger.bank<<" "<<ledger.sending<<"\n";
+ out<<"RP5 "<<ledger.mask<<" "<<ledger.bank<<" "<<ledger.sending<<"\n";
+ stats.write(out);
  out.close();
  dirty=!out || !MoveFileExA(tmp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
  if(dirty) announce("Rampages: save failed. Check mods folder permissions.");
@@ -36,7 +42,12 @@ bool load(){
  std::ifstream in(path);
  if(!in) return GetFileAttributesA(path.c_str())==INVALID_FILE_ATTRIBUTES && save();
  std::string version;
- return (in>>version>>ledger.mask>>ledger.bank>>ledger.sending) && (version=="RP1" || version=="RP2") && ledger.mask<(1u<<countSites) && ledger.bank>=0 && ledger.bank<=1000000;
+ if(!(in>>version>>ledger.mask>>ledger.bank>>ledger.sending) || ledger.mask>=(1u<<countSites) || ledger.bank<0) return false;
+ if(version=="RP3" || version=="RP4" || version=="RP5") return stats.read(in,ledger.mask,version[2]-'0') && ledger.bank<=stats.earned;
+ if((version!="RP1" && version!="RP2") || ledger.bank>1000000) return false;
+ stats.migrate(ledger.mask);
+ stats.earned=std::max(stats.earned,ledger.bank);
+ return true;
 }
 bool prepare(){
  ledger.sending=true;
@@ -145,7 +156,7 @@ void prepareWrap(Object obj){
  SET_ENTITY_VISIBLE(obj,TRUE);
 }
 Vector3 shellCenter{};
-void nativeBeacon(Vector3 anchor,float angle,bool completed){
+void nativeBeacon(Vector3 anchor,float angle,bool completed,bool gold){
  if(!pickup.valid()) return;
  anchor.x+=skullCenter.x*cosf(angle)-skullCenter.y*sinf(angle);
  anchor.y+=skullCenter.x*sinf(angle)+skullCenter.y*cosf(angle);
@@ -183,7 +194,7 @@ void nativeBeacon(Vector3 anchor,float angle,bool completed){
    point.x+=r*cosf(a);point.y+=r*sinf(a);point.z+=(f-.5f)*r*1.65f;
    if(i==orbCount && unsigned(MISC::GET_GAME_TIMER())>=nextOrb){
      Object obj{};
-     auto key=modelKey(completed?"le_led_diode_02_green":"le_led_diode_02_red");
+     auto key=modelKey(gold?"le_led_diode_02_yellow":completed?"le_led_diode_02_green":"le_led_diode_02_red");
      if(spawnObject(key,point,&obj) && DOES_ENTITY_EXIST(obj)){
        prepareWrap(obj);
        auto b=dimensions(key);
@@ -196,8 +207,8 @@ void nativeBeacon(Vector3 anchor,float angle,bool completed){
    }
    if(orbit[i].valid() && DOES_ENTITY_EXIST(orbit[i]))
      ENTITY::SET_ENTITY_COORDS_NO_OFFSET(orbit[i],point,FALSE,FALSE,FALSE,0.f);
-   if(i%3==0 && nativeExists(0xF206D80B2D261FB3ull))
-     GRAPHICS::DRAW_LIGHT_WITH_RANGE(point,completed?20:255,completed?240:22,completed?195:135,.52f,140.f);
+   if((gold || i%3==0) && nativeExists(0xF206D80B2D261FB3ull))
+     GRAPHICS::DRAW_LIGHT_WITH_RANGE(point,gold?255:completed?20:255,gold?182:completed?240:22,gold?15:completed?195:135,.52f,140.f);
  }
 }
 int preferred=1;
@@ -247,7 +258,7 @@ unsigned startTime,lastSpawn,lastScan,nextUpdate;
 int prompted=-1,lastReported=-1;
 Hash oldGun;
 bool borrowed;
-volatile LONG key;
+volatile LONG key,statsEnabled;
 unsigned now(){return unsigned(MISC::GET_GAME_TIMER());}
 bool exists(Entity e){return e.valid() && DOES_ENTITY_EXIST(e);}
 void scanCars(Ped p){
@@ -380,7 +391,7 @@ void gangWave(Ped p,int gang){
      auto credit=resolveKill(true,t-state.deadAt,state.source==p,state.source.valid() && state.source!=p,
        state.cause==assigned,state.cause!=0 && state.cause!=assigned,state.hit && state.deadAt-state.hitAt<=5000);
      if(credit==Credit::Wait) continue;
-     if(credit==Credit::Award && score<sites[active].goal) ++score;
+     if(credit==Credit::Award && score<locations[active].goal) ++score;
      char msg[160];
      snprintf(msg,sizeof msg,"Rampages: death %s, source=%s cause=%08X expected=%08X delay=%u",
        credit==Credit::Award?"credited":"excluded",state.source==p?"player":state.source.valid()?"other":"unknown",
@@ -438,7 +449,7 @@ void gangWave(Ped p,int gang){
      }
      continue;
    }
-   if(!state.armed && score<sites[active].goal){
+   if(!state.armed && score<locations[active].goal){
      giveWeapon(e,guns[3].key);
      if(!exists(e) || !exists(p)) continue;
      SET_ENTITY_VISIBLE(e,TRUE);
@@ -455,7 +466,7 @@ void gangWave(Ped p,int gang){
    char msg[144];snprintf(msg,sizeof msg,"Rampages: wave slots=%d/5 ready=%d retiring=%d failed=%d score=%d",occupied,ready,waiting,failedSpawns,score);
    logLine(msg);
  }
- if(!needsSpawn(slot!=nullptr,score,sites[active].goal,now()-lastSpawn)) return;
+ if(!needsSpawn(slot!=nullptr,score,locations[active].goal,now()-lastSpawn)) return;
  lastSpawn=now();
  Vector3 pos=origin;
  bool found=false;
@@ -492,8 +503,10 @@ void gangWave(Ped p,int gang){
 }
 // Only older builds changed the player and dispatch flags.
 constexpr const char* lawKey="RAMPAGES_RESTORE_WANTED_CAP";
-Ped clearedPed{};
-unsigned cleanupLast=0,cleanupAge=0;
+bool hadPursuit=false,observedPursuit=false;
+unsigned lastHeatScan=0;
+int preparing=-1;
+Ped preparingPed{};
 int lastStars=-1;
 int wantedScore(Ped p){
  static const bool supported=nativeExists(0xB7E09B7422A029FEull)!=FALSE;
@@ -513,91 +526,11 @@ void recoverLegacyLaw(Ped p,int cap){
  SetEnvironmentVariableA(lawKey,nullptr);
  logStars(p,"legacy police flags reset");
 }
-// Work only on ambient law units. Never clear the whole population.
-bool ambientOfficer(Ped e){
- constexpr Hash cop=0xA49E591Cu;
- return exists(e) && IS_ENTITY_A_PED(e) && !IS_PED_A_PLAYER(e) &&
-   !ENTITY::IS_ENTITY_A_MISSION_ENTITY(e) &&
-   (GET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH(e)==cop || GET_PED_RELATIONSHIP_GROUP_HASH(e)==cop);
-}
-void dispersePolice(Ped p){
- alignas(16) Any result[8]{};
- PED::GET_PED_NEARBY_PEDS(p,reinterpret_cast<Any>(result),-1);
- uint64_t base=result[0],n=0;
- if(!base || !wallet::peek(base+16,&n,8) || !n || n>512) return;
- Entity list[512];
- if(!wallet::peek(base+40,list,n*sizeof(Entity))) return;
- auto pos=GET_ENTITY_COORDS(p,FALSE);
- auto own=PED::GET_VEHICLE_PED_IS_USING(p,FALSE);
- for(unsigned i=0;i<n;i++){
-   auto e=list[i];
-   if(e==p || !ambientOfficer(e)) continue;
-   auto at=GET_ENTITY_COORDS(e,FALSE);
-   if(hypotf(at.x-pos.x,at.y-pos.y)>125 || fabsf(at.z-pos.z)>140) continue;
-   auto car=PED::GET_VEHICLE_PED_IS_USING(e,FALSE);
-   if(!exists(car)){
-     if(!IS_PED_IN_ANY_VEHICLE(e,TRUE,FALSE,FALSE)) deleteEntity(e);
-     continue;
-   }
-   if(car==own || ENTITY::IS_ENTITY_A_MISSION_ENTITY(car) ||
-      VEHICLE::GET_PED_IN_VEHICLE_SEAT(car,-1)!=e) continue;
-   int seats=VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(car);
-   if(seats<0 || seats>16) continue;
-   std::vector<Ped> crew{e};
-   bool safe=true;
-   for(int seat=0;seat<seats;seat++){
-     auto rider=VEHICLE::GET_PED_IN_VEHICLE_SEAT(car,seat);
-     if(!exists(rider)) continue;
-     if(rider==p || !ambientOfficer(rider)){safe=false;break;}
-     crew.push_back(rider);
-   }
-   if(!safe || VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(car)>int(crew.size())-1) continue;
-   for(auto& officer:crew) deleteEntity(officer);
-   deleteEntity(car);
- }
-}
-unsigned heatStep=heatPasses;
-void stopCleanup(){
- heatStep=heatPasses;
+void clearRunHeat(Ped p){
  heat::cursor=0;
-}
-void tickLaw(Ped p){
- if(heatStep==heatPasses && !heat::cursor) return;
- unsigned current=now();
- cleanupAge+=cleanupDelta(current-cleanupLast);
- cleanupLast=current;
- unsigned age=cleanupAge;
- if(p!=clearedPed || !exists(p) || IS_ENTITY_DEAD(p) ||
-    !cleanupAllowed(age,active>=0,PED::IS_PED_SHOOTING(p)!=FALSE)){
-   stopCleanup();
-   char msg[144];
-   snprintf(msg,sizeof msg,"Rampages: cleanup stopped age=%u scanned=%zu MB candidates=%d reset=%d",age,heat::searched>>20,heat::candidates,heat::cleared);
-   logLine(msg);
-   return;
- }
- if(!heat::cursor && heatStep<heatPasses && age>=heatTimes[heatStep]){
-   logStars(p,"post-pass check");
-   if(heatStep>0 && retryPursuit(age)){
-     CLEAR_PLAYER_WANTED_LEVEL(p);
-     dispersePolice(p);
-   }
-   ++heatStep;
-   heat::start();
- }
- heat::tick();
- if(!heat::cursor && heat::cleared>0){
-   logLine("Rampages: heat records reset, ending cleanup");
-   stopCleanup();
- }
-}
-void clearAfterPass(Ped p){
- logStars(p,"passed");
- if(nativeExists(0x3CE0E8AFED6E86CEull)) PLAYER::RESET_PLAYER_ARREST_STATE(p);
- CLEAR_PLAYER_WANTED_LEVEL(p);
- dispersePolice(p);
- clearedPed=p;cleanupLast=now();cleanupAge=0;
- heatStep=0;
- tickLaw(p);
+ if(!hadPursuit && observedPursuit && heat::session.valid) CLEAR_PLAYER_WANTED_LEVEL(p);
+ int n=observedPursuit?heat::session.clearNew():0;
+ char msg[100];snprintf(msg,sizeof msg,"Rampages: protected %d previous records, removed %d new",heat::session.count,n);logLine(msg);
 }
 void ensureMarker(int i);
 bool nearEdge=false;
@@ -624,12 +557,16 @@ void recoverLoan(Ped p){
 }
 void serviceFrame(){
  auto p=PLAYER::PLAYER_PED_ID();
- tickLaw(p);
+
  recoverLoan(p);
  cleanRoster();
 }
 void finish(bool success,bool leftArea=false){
  int id=active;
+ unsigned duration=now()-startTime;
+ if(duration>=config.limit()) success=false;
+ heat::cursor=0;
+ stats.creditTargets(id,score);
  active=-1;
  roster.end(now());
  cleanRoster(true);
@@ -643,31 +580,45 @@ void finish(bool success,bool leftArea=false){
  }
  for(auto& e:foes) e={};
  cars.clear();
- if(!success){announce(leftArea?"RAMPAGE FAILED | You left the area.":"RAMPAGE FAILED | Walk through the pickup to retry.");return;}
- // Clear on both first clears and replays, independent of payout status.
-
- clearAfterPass(owner);
- int pay=ledger.complete(id);
- if(pay){blips[id]=0;ensureMarker(id);}
- if(!pay){announce("Replay complete. No additional reward.");return;}
-
+ if(!success){save();announce(leftArea?"RAMPAGE FAILED | You left the area.":"RAMPAGE FAILED | Walk through the pickup to retry.");return;}
+ clearRunHeat(owner);
+ const bool firstClear=(ledger.mask&(1u<<id))==0;
+ bool improved=stats.record(id,duration,config.limit());
+ int pay=ledger.complete(id,config.step,config.bonus);
+ stats.earned+=pay;
+ int medal=stats.awardGold(ledger,id,duration,config.limit());
+ bool goldFinale=medal && stats.allGold();
+ if(pay || medal){blips[id]=0;ensureMarker(id);}
  int n=int(std::bitset<32>(ledger.mask).count());
-
- char msg[120];
- snprintf(msg,sizeof msg,"RAMPAGE PASSED  %d/25   +$%d pending | B at skull to claim%s",n,pay,n==25?"   All clear bonus included":"");
- announce(msg);
- save();
+ bool finale=firstClear && n==countSites;
+ if(!save()) return;
+ char msg[220],money[64];
+ if(pay && medal) snprintf(money,sizeof money,"+$%d clear | +$40,000 gold",pay);
+ else if(medal) strcpy_s(money,"+$40,000 gold pending");
+ else if(pay) snprintf(money,sizeof money,"+$%d pending",pay);
+ else strcpy_s(money,"Replay | No payout");
+ snprintf(msg,sizeof msg,"%s %d/25 | %u:%02u.%03u%s%s | %s",
+   goldFinale?"ALL GOLD!":finale?"ALL RAMPAGES COMPLETE!":"PASSED",n,duration/60000,duration/1000%60,duration%1000,
+   config.limit()-duration>=60000?" | GOLD":"",improved?" | New best":"",money);
+ if(goldFinale) strcat_s(msg,"\n$1,000,000 in gold bonuses earned!");
+ announce(msg,(goldFinale||finale)?9.f:5.f);
+ if(goldFinale){
+   if(!goldFanfare(pluginPath("Rampages-Gold.wav"))) PlaySoundW(L"SystemAsterisk",nullptr,SND_ALIAS|SND_ASYNC);
+ }else if(finale) PlaySoundW(L"SystemAsterisk",nullptr,SND_ALIAS|SND_ASYNC);
 }
 void begin(Ped p,int id){
  if(pendingLoan){announce("Returning previous rampage equipment. Try again shortly.");return;}
  nearEdge=false;
- stopCleanup();
+ hadPursuit=PLAYER::GET_PLAYER_WANTED_LEVEL(p)>0 || wantedScore(p)>0;
+ observedPursuit=false;
  lastStars=-1;
  Hash gun=guns[sites[id].gun].key;
  oldGun=currentWeapon(p);
  borrowed=!WEAPON::HAS_PED_GOT_WEAPON(p,gun,0,FALSE);
  if(borrowed && !giveWeapon(p,gun)){announce("Equipment unavailable. Try again.");return;}
  if(!exists(p)) return;
+
+ lastHeatScan=now()-5000;
  nextWaveLog=lastReplacement=now();
  owner=p;active=id;failedSpawns=modelSequence=score=serial=0;
  SET_CURRENT_PED_WEAPON(p,gun,TRUE,0,FALSE,FALSE,0);
@@ -675,14 +626,19 @@ void begin(Ped p,int id){
  startTime=lastSpawn=now();lastScan=startTime-200;
  nextUpdate=3000;lastReported=0;
  char msg[160];
- auto s=sites[id];
- snprintf(msg,sizeof msg,"RAMPAGE  2:00  |  %s 0/%d  |  %s  |  %d m radius",s.gang<0?"Destroy vehicles":"Kill gang members",s.goal,guns[s.gun].name,int(siteRadius(s)));
+ auto s=locations[id];
+ snprintf(msg,sizeof msg,"RAMPAGE  %u:%02u  |  %s  |  %s  |  %d m radius",config.seconds/60,config.seconds%60,objective(s).c_str(),guns[s.gun].name,int(siteRadius(s)));
  announce(msg,2.9f);
 }
 void run(Ped p){
  unsigned elapsed=now()-startTime;
- if(p!=owner || !exists(p)||IS_ENTITY_DEAD(p)||elapsed>=120000){finish(false);return;}
+ if(p!=owner || !exists(p)||IS_ENTITY_DEAD(p)||elapsed>=config.limit()){finish(false);return;}
  int currentStars=PLAYER::GET_PLAYER_WANTED_LEVEL(p);
+ if(!observedPursuit && (currentStars>0 || wantedScore(p)>0)) observedPursuit=true;
+ if(observedPursuit && !heat::cursor && heat::session.valid && (currentStars!=lastStars || now()-lastHeatScan>=5000)){
+   lastHeatScan=now();heat::start(false);
+ }
+ heat::tick();
  if(currentStars!=lastStars){lastStars=currentStars;logStars(p,"active rampage");}
  auto s=locations[active]; auto gun=guns[s.gun];
  auto pos=GET_ENTITY_COORDS(p,FALSE);
@@ -704,7 +660,7 @@ void run(Ped p){
    SET_CURRENT_PED_WEAPON(p,gun.key,TRUE,0,FALSE,FALSE,0);
  }
  WEAPON::SET_PED_INFINITE_AMMO_CLIP(p,TRUE);
- unsigned t=(120999-elapsed)/1000;
+ unsigned t=(config.limit()+999-elapsed)/1000;
 
  if(s.gang<0) vehicles(p); else gangWave(p,s.gang);
  if(score!=lastReported){
@@ -717,7 +673,7 @@ void run(Ped p){
    unsigned interval=(t<=10 || nearEdge)?1000:3000;
    nextUpdate=elapsed+interval;
    char status[150];
-   snprintf(status,sizeof status,"RAMPAGE  %u:%02u  |  %s %d/%d",t/60,t%60,s.gang<0?"Vehicles destroyed":"Gang kills",score,s.goal);
+   snprintf(status,sizeof status,"RAMPAGE  %u:%02u  |  %s",t/60,t%60,objective(s,score).c_str());
    size_t len=strlen(status);
    snprintf(status+len,sizeof(status)-len," | %s%d m to edge",nearEdge?"TURN BACK  ":"",remaining);
    announce(status,float(interval)/1000.f-.1f);
@@ -728,7 +684,7 @@ void run(Ped p){
    }
  }
  if(score>=s.goal){
-   if(!exists(p) || IS_ENTITY_DEAD(p) || now()-startTime>=120000){finish(false);return;}
+   if(!exists(p) || IS_ENTITY_DEAD(p) || now()-startTime>=config.limit()){finish(false);return;}
    auto endPos=GET_ENTITY_COORDS(p,FALSE);
    bool left=outsideSite(s,hypotf(endPos.x-s.x,endPos.y-s.y));
    finish(!left,left);
@@ -736,6 +692,29 @@ void run(Ped p){
 }
 // Insert unloads plugin globals while the game can retain coordinate blips.
 // Process-local handles expire with VODKA. Only reuse our own matching site.
+// Sample an expendable marker in one script tick. Never style the actual
+// trophy with these colors, since they replace pause-map visibility.
+trophy::Tint yellowSample(Vector3 at){
+ static trophy::Tint result;
+ static bool tried=false;
+ if(tried) return result;
+ tried=true;
+ int probe=BLIP_ADD_FOR_COORDS(kVenueBlipStyle,at);
+ if(!probe || probe==-1) return result;
+ trophy::Snapshot samples[4]{};
+ constexpr unsigned colors[]={0x291894ADu,0x2262B668u,0xB844AAAFu,0x60E40ABEu};
+ bool valid=true;
+ for(int j=0;j<4;j++){
+   if(!_BLIP_ADD_STYLE(probe,colors[j]) || !gameHud::trophyColor(probe,samples[j],false)){
+     valid=false;break;
+   }
+ }
+ alignas(16) uint64_t ref[2]={uint64_t(probe),0};
+ REMOVE_BLIP(reinterpret_cast<Any>(ref));
+ if(valid) result=trophy::calibrate(samples[0],samples[1],samples[2],samples[3]);
+ char text[120];snprintf(text,sizeof text,"Rampages: trophy palette sample index=%d mask=%08X",result.index,result.mask);logLine(text);
+ return result;
+}
 void ensureMarker(int i){
  if(blips[i] && DOES_BLIP_EXIST(blips[i])) return;
  char keyName[80],value[32]{};
@@ -751,6 +730,11 @@ void ensureMarker(int i){
    }
  }
  const bool completed=(ledger.mask & (1u<<i))!=0;
+ const bool gold=completed && (stats.gold&(1u<<i));
+ static_assert(joaat("color_yellow")==trophy::yellow);
+ constexpr auto layout=joaat("blip_style_temporary_vehicle");
+ static_assert(layout==0x41B6ED57u);
+ // Always create a venue. The vehicle layer alone loses pause-map visibility.
  // Refresh both states on reload so stale styles cannot mask the new colors.
  if(b){
    alignas(16) uint64_t ref[2]={uint64_t(b),0};
@@ -765,14 +749,20 @@ void ensureMarker(int i){
    if(!SetEnvironmentVariableA(keyName,value)) logLine("Rampages: could not retain marker handle");
 
  }
- // V15/V16's white style projects distant skulls onto the world and compass.
- // Use only the original map style. Use separate sprites for new sites and replays.
- if(!_BLIP_ADD_STYLE(b,joaat("blip_style_temporary_vehicle")))
-   logLine("Rampages: map layout rejected");
- blips[i]=b;
+ if(reused && nativeExists(0x67B53D6E12269B48ull) && !MAP::_BLIP_SET_STYLE(b,kVenueBlipStyle)) logLine("Rampages: venue reset rejected");
+ const auto palette=gold?yellowSample({s.x,s.y,height[i]}):trophy::Tint{};
+ trophy::Snapshot original{};
+ const bool sampled=gold && !reused && gameHud::trophyColor(b,original,false);
+ const bool styled=_BLIP_ADD_STYLE(b,layout)!=FALSE;
+ if(!styled) logLine("Rampages: map layout rejected");
  SET_BLIP_SPRITE(b,mapSprite(completed),FALSE);
  SET_BLIP_SCALE(b,completed ? 1.f : 1.15f);
- gameHud::setBlipName(b,completed?"Rampage - Completed":"Rampage");
+ if(gold){
+   bool colored=sampled && styled && gameHud::trophyColor(b,original,true,palette);
+   logLine(colored?"Rampages: trophy instance color set to yellow":"Rampages: no unique trophy color field, retaining default");
+ }
+ gameHud::setBlipName(b,gold?"Rampage - Gold":completed?"Rampage - Completed":"Rampage");
+ blips[i]=b;
  char line[144];
  snprintf(line,sizeof line,"Rampages: %s marker %d for %s",reused?"reused":"created",b,s.name);
  logLine(line);
@@ -786,6 +776,15 @@ void idle(Ped p,int press){
  for(int j=0;j<countSites;j++){
    float r=hypotf(pos.x-locations[j].x,pos.y-locations[j].y);
    if(r<d){d=r;id=j;}
+ }
+ if(preparing>=0){
+   if(id!=preparing || p!=preparingPed || d>2.f || fabsf(pos.z-floorZ[id])>1.9f || IS_PED_IN_ANY_VEHICLE(p,TRUE,FALSE,FALSE)){
+     preparing=-1;heat::cursor=0;gate={};
+   }else{
+     heat::tick();
+     if(!heat::cursor){preparing=-1;removePickup();prompted=-1;begin(p,id);}
+     return;
+   }
  }
  if(nearby!=id){
    prompted=-1;
@@ -872,15 +871,16 @@ void idle(Ped p,int press){
      if(fabsf(actual.z-anchor.z)>.10f || hypotf(actual.x-anchor.x,actual.y-anchor.y)>.25f)
        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(pickup,anchor,FALSE,FALSE,FALSE,0.f);
    }
-   if(nativeExists(0x9CD391093154AB0Bull))
+   if(wrapMode!=2 && nativeExists(0x9CD391093154AB0Bull))
      OBJECT::SET_OBJECT_GLOW_IN_SAME_TEAM(pickup,.72f+.28f*pulse);
    if(nativeExists(0x0121BBE16337CEB2ull))
      ENTITY::SET_ENTITY_ROTATION(pickup,{0.f,0.f,yaw},2,FALSE);
    else ENTITY::SET_ENTITY_HEADING(pickup,yaw);
  }
- nativeBeacon(anchor,angle,completed);
- if(nativeExists(0xF206D80B2D261FB3ull)){
-   int red=completed?22:255,green=completed?255:30,blue=completed?205:125;
+ const bool gold=(stats.gold&(1u<<id))!=0;
+ if(wrapMode!=2) nativeBeacon(anchor,angle,completed,gold);
+ if(wrapMode!=2 && nativeExists(0xF206D80B2D261FB3ull)){
+   int red=gold?255:completed?22:255,green=gold?182:completed?255:30,blue=gold?15:completed?205:125;
    Vector3 rim=anchor;
    auto camera=CAM::GET_GAMEPLAY_CAM_COORD();
    float toCam=std::max(.1f,hypotf(camera.x-anchor.x,camera.y-anchor.y));
@@ -895,11 +895,22 @@ void idle(Ped p,int press){
    }
  }
  if(!inStartZone(d,!onFoot)){prompted=-1;gate={};return;}
+ const bool canShowStats=statsNear(d,fabsf(pos.z-floorZ[id]),standing);
+ if(canShowStats) InterlockedExchange(&statsEnabled,1);
+ if(press=='T' && canShowStats){
+     auto summary=careerSummary(stats,id);
+     prompted=id;announce(summary.c_str(),7.f);return;
+   }
  if(prompted!=id && !press){
    prompted=id;
-   char prompt[240];
-   snprintf(prompt,sizeof prompt,"%s | %s %d in 2:00 | %s%s",s.name,s.gang<0?"Destroy vehicles":"Kill gang members",s.goal,
-      completed?"Completed - walk through to replay ($0)":"Walk through to start",ledger.bank&&!ledger.sending?" | B claim":"");
+   char prompt[240],best[64]{};
+   unsigned t=stats.best[id];
+   if(t) snprintf(best,sizeof best," | Best %u:%02u.%03u%s",t/60000,t/1000%60,t%1000,gold?" GOLD":"");
+   snprintf(prompt,sizeof prompt,"%s%s\n%s in %u:%02u\n%s%s%s",
+      s.name,best,objective(s).c_str(),config.seconds/60,config.seconds%60,
+      completed?((stats.paidGold&(1u<<id))?"Walk through to replay ($0)":"Replay for gold (+$40,000)"):"Walk through to start",
+      ledger.bank&&!ledger.sending?"\nB - Claim rewards":"",
+      canShowStats?"\nT - View stats":"");
    announce(prompt,5.f);
  }
  bool trigger=gate.enter(d,fabsf(pos.z-floorZ[id]),standing,press=='B'||pendingLoan!=0);
@@ -909,14 +920,17 @@ void idle(Ped p,int press){
    return;
  }
  if(trigger && (!dirty || save())){
-   removePickup();attempt=0;prompted=-1;
-   begin(p,id);
+   preparing=id;preparingPed=p;attempt=0;
+   heat::start(true);
+   announce("Preparing rampage | Stay by the pickup",2.f);
  }
 }
 static void ScriptMain(){
+ config.read(pluginPath("Rampages.ini"));
+ preferred=config.model;wrapMode=config.effect;
  if(modelKey("a_c_alligator_01")!=0xE16499EB1B7A6734ull){logLine("Rampages model hash mismatch");for(;;) WAIT(1000);}
  for(int i=0;i<countSites;i++){
-   locations[i]=sites[i];
+   locations[i]=sites[i];locations[i].goal=config.goal(sites[i]);
    float z=0;
    height[i]=groundZAt(sites[i].x,sites[i].y,&z)?z+1.f:1.f;
  }
@@ -932,45 +946,18 @@ static void ScriptMain(){
  snprintf(marker,sizeof marker,"RAMPAGES_%lu_SITE_0",GetCurrentProcessId());
  if(!GetEnvironmentVariableA(migrated,nullptr,0) && GetEnvironmentVariableA(marker,nullptr,0) && !recover) recover=5;
  SetEnvironmentVariableA(migrated,"1");
- auto request=pluginPath("Rampages.clear-once");
- bool pending=GetFileAttributesA(request.c_str())!=INVALID_FILE_ATTRIBUTES;
- auto retryPath=pluginPath("Rampages.retry-heat");
- unsigned retryPid=0;unsigned long long expires=0;
- std::ifstream retry(retryPath);
- if(retry>>retryPid>>expires){
-   retry.close();
-   if(DeleteFileA(retryPath.c_str()) && retryPid==GetCurrentProcessId() && GetTickCount64()<expires)
-      heatStep=0;
- }
- bool retryHeat=heatStep==0;
- stopCleanup();
- logLine("Rampages: short pickup range v50");
+ logLine("Rampages v65");
  bool readOnce=true;
  for(;;){
    WAIT(0);
+   InterlockedExchange(&statsEnabled,0);
    int press=InterlockedExchange(&key,0);
    auto p=PLAYER::PLAYER_PED_ID();
-   if(readOnce && exists(p) && !IS_ENTITY_DEAD(p)){reportBalance(false);readOnce=false;char status[144];snprintf(status,sizeof status,"Rampages v50 | $%d pending | %s",ledger.bank,ledger.sending?"Transfer unconfirmed - claims paused":"B near pickup to claim");announce(status,6.f);}
+   if(readOnce && exists(p) && !IS_ENTITY_DEAD(p)){reportBalance(false);readOnce=false;char status[144];snprintf(status,sizeof status,"Rampages v65 | $%d pending | %s",ledger.bank,ledger.sending?"Transfer unconfirmed - claims paused":"B near pickup to claim");announce(status,6.f);}
    if(recover && exists(p) && !IS_ENTITY_DEAD(p)){
      recoverLegacyLaw(p,recover);recover=0;
    }
-   if(retryHeat && exists(p) && !IS_ENTITY_DEAD(p)){
-     retryHeat=false;
-     if(GetTickCount64()<expires){
-       clearedPed=p;cleanupLast=now();cleanupAge=0;
-       heatStep=heatPasses;
-       heat::start();
-       logLine("Rampages: retrying previous completion heat only");
-     }
-   }
-   if(pending && exists(p) && !IS_ENTITY_DEAD(p) && active<0){
-     pending=false;
-     if(DeleteFileA(request.c_str())){
-       clearAfterPass(p);
-       announce("Rampages | Clearing wanted level and nearby police");
-     }
-   }
-   tickLaw(p);
+
    recoverLoan(p);
    cleanRoster();
    if(active>=0) run(p);
@@ -978,7 +965,7 @@ static void ScriptMain(){
  }
 }
 static void OnKey(DWORD k,WORD,BYTE,BOOL,BOOL,BOOL was,BOOL up){
- if(!was&&!up&&(k=='B'||k=='G')) InterlockedExchange(&key,LONG(k));
+ if(!was&&!up&&(k=='B'||k=='G'||(k=='T' && InterlockedCompareExchange(&statsEnabled,0,0)))) InterlockedExchange(&key,LONG(k));
 }
 BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
@@ -992,27 +979,3 @@ BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID) {
     }
     return TRUE;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

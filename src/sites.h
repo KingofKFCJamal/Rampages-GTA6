@@ -53,13 +53,13 @@ struct Ledger {
    sending=false;
    return true;
  }
- int complete(int id){
+ int complete(int id,int step=3000,int bonus=25000){
    unsigned bit=1u<<id;
    if(mask&bit) return 0;
    mask|=bit;
    int n=0;
    for(unsigned bits=mask;bits;bits>>=1) n+=bits&1;
-   int pay=reward(n);
+   int pay=step*n+(n==countSites?bonus:0);
    bank+=pay;
    return pay;
  }

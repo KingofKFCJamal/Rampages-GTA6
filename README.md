@@ -1,19 +1,19 @@
 # Rampages GTA6
 
-**1.0.2 | Build V50 | Windows x64 | Story mode**
+**1.2.0 | Build V65 | Windows x64 | Story mode**
 
-Find a skull, walk through the pickup and beat the two-minute clock. Each of the 25 locations gives you one weapon and an objective. Complete all 25 to earn $1,000,000 in first-clear rewards.
+Find a skull, walk through the pickup and beat the two-minute clock. Each of the 25 locations gives you one weapon and an objective. With default settings, complete all 25 to earn $1,000,000 in first-clear rewards. Earn gold at all 25 for another $1,000,000.
 
 ## Installation
 
-Tested on Vodka with game build 1.0.2.1 (1794606036) and ViceHook 0.6.1. Use offline story mode. Other builds and launchers have not been verified.
+V50 was tested on Vodka with game build 1.0.2.1 (1794606036) and ViceHook 0.6.1. Use offline story mode. V65 has automated tests and awaits gameplay verification.
 
 1. Close the game. Back up your story save and any existing Rampages.dat together.
 2. Install ViceHook separately from https://github.com/0x000NULL/vicehook if needed.
 3. Copy Rampages.asi into the same mods folder as ViceHook.dll. Replace the old ASI when upgrading and keep Rampages.dat.
-4. Launch the game. Look for the Rampages v50 notification and skull icons on the map.
+4. Launch the game. Look for the Rampages v65 notification and skull icons on the map.
 
-The game creates Rampages.dat in the mods folder. That folder needs to be writable. The ASI is the only file to install from this archive. No separate images, overlay or trainer menu are needed.
+The game creates Rampages.dat in the mods folder. That folder needs to be writable. Copy Rampages-Gold.wav beside the ASI for the all-gold fanfare. Without it, the Windows chime is used. Rampages.ini is optional. No separate images, overlay or trainer menu are needed.
 
 ## Playing
 
@@ -24,22 +24,48 @@ A skull marks an unfinished location. A trophy marks a completed location. Appro
 | Gang | 10 to 20 targets depending on the assigned weapon | 100 m |
 | Vehicle | 15 vehicles | 150 m |
 
-The HUD shows time, progress and distance to the edge. You get a warning in the last 20 meters. Crossing the boundary immediately fails the run. Death, loss of the assigned equipment or running out of time also ends it. Return to retry. Replays award no extra money.
+The HUD shows time, progress and distance to the edge. You get a warning in the last 20 meters. Crossing the boundary immediately fails the run. Death, loss of the assigned equipment or running out of time also ends it. Return to retry. Replays can earn an unpaid gold bonus once per site.
 
-The mod limits gang waves to five active targets. Only eligible kills count. Vehicle chains may miss credit if another actor destroys a vehicle. The mod attempts to return borrowed equipment and clean up its NPCs after each attempt. A win also attempts to clear pursuit and the search area, including any heat you had before the run.
+The mod limits gang waves to five active targets. Only eligible kills count. Vehicle chains may miss credit if another actor destroys a vehicle. The mod attempts to return borrowed equipment and clean up its NPCs after each attempt.
 
 ## Keyboard controls
 
 | Key | Action |
 | --- | --- |
+| T | Show career stats on foot within 5 meters of an idle pickup on the same level. |
 | B | Claim pending rewards or check the balance on foot within 5 meters. |
 | G | Move a blocked pickup to your position on foot within 25 meters of both its current and original positions. This lasts for the current session. |
 
 Pickup models and effects are selected automatically. H and J are unbound. If a pickup is blocked, move to accessible ground within range and press G. Avoid reloading plugins during an active run or transfer.
 
+## Records and gold medals
+
+Gold sites keep the standard trophy and map layout. A yellow tint is attempted only when the individual marker exposes its color. The Gold label and pickup lighting still indicate the medal. The pickup shows your fastest successful time and medal. Replays can improve both. Gold requires at least 60 seconds remaining, even with a custom timer. The 25th unique clear triggers a celebration and a Windows notification sound, subject to your sound scheme.
+
+T shows only the kills or vehicles credited at this location, plus overall earnings and gold medals. Failed runs and replays count toward the local total. Earlier versions combined targets across all sites, so local totals start at zero on upgrade. Back up Rampages.dat before upgrading.
+
+## Optional settings
+
+Place Rampages.ini beside the ASI and restart the game after editing. Missing or invalid values use defaults. Records and medals are shared across settings. Changes to rewards apply to future first clears only.
+
+| Gameplay setting | Range |
+| --- | --- |
+| Seconds | 30 to 900 |
+| Vehicles, Rifle, SMG, Shotgun, Handgun, Sniper | 1 to 100 each |
+| RewardStep | 1 to 30,000 per completion number |
+| FinalBonus | 0 to 250,000 |
+
+Under [Pickup], Model selects the crate (0), skull (1) or alternate skull (2). Effect selects the crystal shell (0), light spiral (1) or plain pickup (2). Unavailable models and effects may fall back automatically.
+
+## Police heat
+
+Stay by the pickup during the brief pre-run check. On success, the mod only attempts to remove newly observed search records. Existing records and active pursuits are protected. If you start wanted, additional stars may remain. The game does not identify which crime created a record, so unrelated events during a run can be indistinguishable. Failed runs leave heat alone.
+
 ## Rewards and saves
 
-Each new clear pays $3,000 times your total number of first clears. The 25th adds a $25,000 bonus. The pending balance lives in Rampages.dat and does not appear as a pending entry in the phone app.
+Each site awards $40,000 once for a qualifying gold run, including replays. A first clear can earn both awards together. Older gold medals remain visible. Replay those sites with at least 60 seconds left to earn their new bonuses. The last of the 25 bonuses triggers the all-gold fanfare. Back up Rampages.dat before updating. V65 writes RP5, which earlier versions cannot read.
+
+By default, each new clear pays $3,000 times your total number of first clears. The 25th adds a $25,000 bonus. The pending balance lives in Rampages.dat and does not appear as a pending entry in the phone app.
 
 Press B to claim once BuckMe is available. The game determines how much the account accepts. Any unpaid remainder stays pending. If a transfer cannot be confirmed, claims pause to avoid duplicate payouts. Keep the ledger and check the bank balance before attempting recovery.
 

@@ -4,11 +4,109 @@
 #include <cstdio>
 #include "model.h"
 #include "sites.h"
+#include "trophy.h"
 bool checkRoster();
 #include <windows.h>
 #define HEAT_TEST
 #include "heat.h"
-int main(){
+#include <bitset>
+#include "career.h"
+#include "fanfare.h"
+bool testGold(const char* preview){
+ Ledger l;Career c;
+ for(int i=0;i<countSites;i++){
+   c.earned+=l.complete(i);
+   c.record(i,60001,120000);
+   if(c.awardGold(l,i,60001,120000)) return false;
+   c.record(i,60000,120000);
+   if(c.awardGold(l,i,60000,120000)!=40000 || c.allGold()!=(i==countSites-1)) return false;
+   if(c.awardGold(l,i,58000,120000)) return false;
+ }
+ std::stringstream s;c.write(s);Career loaded;
+ if(!loaded.read(s,l.mask) || !loaded.allGold() || loaded.awardGold(l,24,55000,120000)) return false;
+ if(l.bank!=2000000 || loaded.earned!=2000000) return false;
+ puts("PASS: 25/25 gold, $2M combined, no duplicate after reload");
+ return !preview || goldFanfare(preview,true);
+}
+bool checkCareer(){
+ Career sample;sample.creditTargets(9,12);sample.creditTargets(9,5);sample.creditTargets(0,8);sample.gold=1;
+ if(careerSummary(sample,9)!="Gang kills 17\nEarned $0\nGold medals 1/25" ||
+    careerSummary(sample,0)!="Vehicles destroyed 8\nEarned $0\nGold medals 1/25" ||
+    careerSummary(sample,10)!="Gang kills 0\nEarned $0\nGold medals 1/25" ||
+    careerSummary(sample,1)!="Vehicles destroyed 0\nEarned $0\nGold medals 1/25") return false;
+ for(int v:{3,4}){
+   std::stringstream old;
+   old<<"13 15 15 135000 32768";
+   for(int i=0;i<countSites;i++) old<<" "<<(i==15?59000:0);
+   if(v==4) old<<" 32768";
+   Career migrated;
+   if(!migrated.read(old,2130419,v) || migrated.best[15]!=59000 || migrated.gold!=32768 ||
+      migrated.paidGold!=(v==4?32768u:0u) || migrated.earned!=135000) return false;
+   for(auto n:migrated.targets) if(n) return false;
+ }
+ Career all;
+ for(int i=0;i<countSites;i++) all.creditTargets(i,i+1);
+ std::stringstream saved;all.write(saved);Career loaded;
+ if(!loaded.read(saved,0)) return false;
+ for(int i=0;i<countSites;i++) if(loaded.targets[i]!=unsigned(i+1)) return false;
+ puts("PASS: three-line stats, independent totals at 25 sites, RP3/RP4 migration and RP5 reload");
+ static_assert(statsNear(5,1.9f,true) && !statsNear(5.01f,0,true) && !statsNear(2,1.91f,true) && !statsNear(1,0,false));
+ if(objective(sites[0])!="Destroy 15 vehicles" || objective(sites[9])!="Kill 20 gang members" ||
+    objective(sites[9],3)!="Kill 3/20 gang members") return false;
+ Ledger replay;replay.mask=2130419;replay.bank=118297;
+ Career trial;trial.migrate(replay.mask);
+ for(int i=0;i<countSites;i++) if(replay.mask&(1u<<i)){
+   if(!trial.record(i,60001,120000) || (trial.gold&(1u<<i))) return false;
+   if(!trial.record(i,60000,120000) || replay.complete(i)) return false;
+ }
+ if(trial.gold!=replay.mask || replay.bank!=118297) return false;
+ puts("PASS: nearby stats, objective order and gold replay on all legacy clears");
+ Career c;
+ c.migrate(2130419);
+ auto clears=std::bitset<32>(2130419).count();
+ if(c.earned!=int(clears*(clears+1)*1500)) return false;
+ if(!c.record(0,60001,120000) || c.gold || !c.record(0,60000,120000) || c.gold!=1) return false;
+ if(c.record(0,60100,120000) || c.best[0]!=60000 || c.record(1,120000,120000)) return false;
+ c.creditTargets(9,19);c.creditTargets(0,3);
+ std::stringstream stream;
+ c.write(stream);
+ Career restored;
+ if(!restored.read(stream,2130419) || restored.gold!=1 || restored.best[0]!=60000 ||
+    restored.earned!=c.earned || restored.targets[9]!=19 || restored.targets[0]!=3) return false;
+ std::istringstream broken("1 1 1 1 1");
+ if(restored.read(broken,1)) return false;
+ Options opt;
+ for(auto s:sites) if(opt.goal(s)!=s.goal) return false;
+ if(opt.bounded("90",120,30,900)!=90 || opt.bounded("30s",120,30,900)!=120 || opt.bounded("-1",120,30,900)!=120) return false;
+ Ledger wallet;
+ for(int i=0;i<countSites;i++){
+   if(!wallet.complete(i,30000,250000) || wallet.complete(i,30000,250000)) return false;
+ }
+ if(wallet.bank!=10000000) return false;
+ alignas(8) uint32_t records[3][54]{};
+ for(auto& r:records){r[0]=r[1]=r[48]=r[49]=1;r[52]=heat::kTiers[2];r[53]=heat::kTierTag;}
+ heat::Session scope;
+ scope.observe(uintptr_t(records[0]),true);
+ for(auto& r:records) scope.observe(uintptr_t(r),false);
+ records[2][52]=heat::kTiers[3];
+ if(scope.clearNew()!=1 || !records[0][52] || records[1][52] || !records[2][52] || scope.clearNew()) return false;
+ scope=heat::Session{};
+ scope.observe(uintptr_t(records[2]),false);
+ records[2][0]=2;
+ if(scope.clearNew() || !records[2][52]) return false;
+ scope=heat::Session{};
+ scope.observe(uintptr_t(records[2]),false);scope.valid=false;
+ return !scope.clearNew() && records[2][52];
+}
+int main(int argc,char** argv){
+ if(!testGold(argc==3 && std::string(argv[1])=="--preview"?argv[2]:nullptr)) return 55;
+ if(argc==2){
+   Options o;o.read(argv[1]);
+   if(o.seconds!=95 || o.goal(sites[0])!=22 || o.goal(sites[9])!=13 || o.step!=8000 || o.bonus!=0 || o.model!=0 || o.effect!=2) return 52;
+   puts("PASS: custom INI loaded");
+ }
+ if(!checkCareer()) return 51;
+ puts("PASS: legacy earnings, gold boundary, replays, records, config limits and scoped heat");
  static_assert(shellFits(.46f,.46f,.46f,.28f));
  static_assert(!shellFits(.2f,.3f,.3f,.28f) && !shellFits(2,2,2,.28f));
  static_assert(haloShift(-1.f,1.f)==0.f && haloShift(0.f,2.5f)==-1.25f);
@@ -21,6 +119,20 @@ int main(){
  static_assert(pickupFloor(5,0,3,false)==5);
  puts("PASS: upper and lower walkways, slope and missing ground");
  static_assert(mapSprite(true)!=mapSprite(false));
+ static_assert(mapSprite(true)==0xAD2B7E4Eu);
+ trophy::Snapshot before{},after{};
+ if(trophy::colorSlot(before,after)!=-1) return 63;
+ after.data[19]=trophy::standard;
+ if(trophy::colorSlot(before,after)!=19 || trophy::colorSlot(after,after)!=-1) return 63;
+ after.data[20]=trophy::standard;
+ if(trophy::colorSlot(before,after)!=-1) return 63;
+ trophy::Snapshot red{},blue{},yellow{},repeat{};
+ red.data[4]=repeat.data[4]=0xAB02;blue.data[4]=0xAB03;yellow.data[4]=0xAB04;
+ auto tint=trophy::calibrate(red,blue,yellow,repeat);
+ if(tint.index!=4 || tint.mask!=255 || tint.value!=4) return 64;
+ repeat.data[4]=0xAB05;
+ if(trophy::calibrate(red,blue,yellow,repeat).index!=-1) return 64;
+ puts("PASS: default trophy sprite and missing, unchanged or ambiguous tint fallback");
  PickupGate gate;
  if(gate.enter(0,0,true,false) || gate.enter(4,0,false,false) || gate.enter(0,0,true,false)) return 13;
  if(gate.enter(4,0,true,false) || !gate.enter(1,0,true,false) || gate.enter(0,0,true,false)) return 14;

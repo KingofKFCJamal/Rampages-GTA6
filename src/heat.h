@@ -112,23 +112,60 @@ inline bool clearRecord(uintptr_t r){
  uint32_t tier=0;
  return isRecord(r,&tier) && swap32(r+kTierOff,tier,0);
 }
+struct Session {
+ struct Entry {uintptr_t address; uint32_t tier; uint64_t head,pair;};
+ static bool identity(uintptr_t r,Entry& e){
+   return peek(r,&e.head,sizeof e.head) && peek(r+kPairOff,&e.pair,sizeof e.pair);
+ }
+ Entry before[kMaxRecords]{},during[kMaxRecords]{};
+ int count=0,added=0;
+ bool valid=true;
+ void observe(uintptr_t address,bool baseline){
+   uint32_t tier;
+   if(!isRecord(address,&tier)) return;
+   Entry fresh{address,tier,0,0};
+   if(!identity(address,fresh)){valid=false;return;}
+   for(int i=0;i<count;i++) if(before[i].address==address) return;
+   for(int i=0;i<added;i++) if(during[i].address==address){during[i]=fresh;return;}
+   int& n=baseline?count:added;
+   if(n>=kMaxRecords){valid=false;return;}
+   (baseline?before:during)[n++]=fresh;
+ }
+ int clearNew(){
+   int n=0;
+   if(valid) for(int i=0;i<added;i++){
+     auto e=during[i];
+     uint32_t current;
+     Entry check{};
+     if(isRecord(e.address,&current) && current==e.tier && identity(e.address,check) &&
+        check.head==e.head && check.pair==e.pair && swap32(e.address+kTierOff,current,0)) ++n;
+   }
+   valid=false;
+   return n;
+ }
+};
 #ifndef HEAT_TEST
+Session session;
+bool baseline=false;
 uintptr_t cursor=0,scanEnd=kScanTo,regionEnd=0;
-unsigned phase=0;
+
 bool search=false;
-int cleared=0,candidates=0;
+int candidates=0;
 size_t searched=0;
-void start(){
- if(!gameHud::bind()) return;
+void start(bool initial){
+ baseline=initial;
+ if(initial) session=Session{};
+ cursor=0;
+ if(!gameHud::bind()){session.valid=false;return;}
  MEMORY_BASIC_INFORMATION mi{};
  bool vodka=VirtualQuery(reinterpret_cast<void*>(vodkaBase),&mi,sizeof mi) &&
    reinterpret_cast<uintptr_t>(mi.AllocationBase)==vodkaBase && mi.Type==MEM_PRIVATE;
- phase=vodka?0:2;
+
  regionEnd=0;
  cursor=vodka?priorityStart:kScanFrom;
  scanEnd=vodka?priorityEnd:kScanTo;
  logLine(vodka?"Rampages: checking Vodka heat region first":"Rampages: legacy heat region");
- cleared=candidates=0;searched=0;
+ candidates=0;searched=0;
 }
 void tick(){
  if(!cursor) return;
@@ -136,33 +173,24 @@ void tick(){
  QueryPerformanceFrequency(&freq);QueryPerformanceCounter(&begin);
  do{
    if(cursor>=regionEnd){
-     if(!region(cursor,&regionEnd,&search)){cursor=scanEnd;break;}
+     if(!region(cursor,&regionEnd,&search)){session.valid=false;cursor=scanEnd;break;}
    }
    if(!search){cursor=std::min(regionEnd,scanEnd);continue;}
    size_t len=std::min(kChunk,std::min(regionEnd,scanEnd)-cursor);
    uint32_t hits[kMaxHits];
    int n=scanChunk(cursor,len,hits,kMaxHits);
+   if(n<0 || n==kMaxHits) session.valid=false;
    if(n>=0){searched+=len;candidates+=n;}
    for(int i=0;i<n;i++){
      uintptr_t at=cursor+hits[i];
-     if(at>=kScanFrom+kTierOff && clearRecord(at-kTierOff)){
-       ++cleared;
-       logLine("Rampages: reset validated heat record");
-     }
+     if(at>=kScanFrom+kTierOff) session.observe(at-kTierOff,baseline);
    }
    cursor+=len;
 
  }while(cursor<scanEnd && QueryPerformanceCounter(&end) && end.QuadPart-begin.QuadPart<freq.QuadPart/500);
  if(cursor>=scanEnd){
-   if(phase<2 && !cleared){
-     ++phase;
-     regionEnd=0;
-     cursor=phase==1?vodkaBase:priorityEnd;
-     scanEnd=phase==1?priorityStart:vodkaEnd;
-     return;
-   }
    cursor=0;
-   char msg[140];snprintf(msg,sizeof msg,"Rampages: heat scan %zu MB candidates=%d records reset=%d",searched>>20,candidates,cleared);logLine(msg);
+   char msg[140];snprintf(msg,sizeof msg,"Rampages: heat scan %zu MB candidates=%d tracked=%d",searched>>20,candidates,baseline?session.count:session.added);logLine(msg);
  }
 }
 #endif

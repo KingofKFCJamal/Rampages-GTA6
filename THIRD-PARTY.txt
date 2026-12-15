@@ -1,4 +1,4 @@
-Rampages GTA6 1.0.2 | Third-party credits and notices
+Rampages GTA6 1.2.0 | Third-party credits and notices
 
 ViceHook SDK
 https://github.com/0x000NULL/vicehook
@@ -16,7 +16,7 @@ Kerosene's src/wallet.cpp:
 
   The payment method inside it is worldsmith's (worldsmithh and the
   worldsmith contributors, GPL-3.0-or-later), with addresses found in
-  1.0.2.1 by woxa99 (pull request #20); the address checks follow KillianG/gta6-mod-sdk and letilav0/VISE (both MIT).
+  1.2.0.1 by woxa99 (pull request #20); the address checks follow KillianG/gta6-mod-sdk and letilav0/VISE (both MIT).
 
 Adapted from the Fight Club ViceHook port for BuckMe deposits only.
 Model hashing is from Kerosene util.cpp, with lowercase inputs.

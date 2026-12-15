@@ -432,6 +432,7 @@ Result deposit(int amount,bool (*prepare)(),void (*serviceFrame)(),int& credited
 // ============================================================================
 // GTA VI's native HUD toast (type-11 toast following VISE's GameUI bridge).
 // ============================================================================
+#include "trophy.h"
 namespace gameHud {
 
 constexpr uint32_t kManagerRva = 0x01390610u;
@@ -612,6 +613,40 @@ static bool setBlipName(int blipId, const char* text) {
     return ok != 0 && !g_blipNameFaulted;
 }
 
+// Scope changes to a single newly created trophy under the same UI lock as its label.
+// Require a layout color change at a verified key or a calibrated palette field.
+static bool trophyColor(int id,trophy::Snapshot& before,bool apply,trophy::Tint tint={}){
+ if(!id || g_blipNameFaulted || !bindBlipName()) return false;
+ void* uiLock=reinterpret_cast<void*>(g_base+kUiLockRva);
+ volatile LONG locked=0,ok=0;
+ __try{
+   reinterpret_cast<LockFn>(g_base+kLockRva)(uiLock);
+   locked=1;
+   auto obj=reinterpret_cast<LookupBlipFn>(g_base+kLookupBlipRva)(id);
+   if(obj){
+     if(!apply){memcpy(&before,obj,sizeof before);ok=1;}
+     else{
+       trophy::Snapshot styled{};
+       memcpy(&styled,obj,sizeof styled);
+       int slot=trophy::colorSlot(before,styled);
+       if(slot>=0) tint={slot,~0u,trophy::yellow};
+       else if(tint.index>=0 && tint.index<trophy::words &&
+               ((before.data[tint.index]^styled.data[tint.index])&tint.mask)) slot=tint.index;
+       if(slot>=0){
+         auto field=static_cast<volatile LONG*>(obj)+slot;
+         auto current=styled.data[slot];
+         auto desired=(current&~tint.mask)|tint.value;
+         ok=InterlockedCompareExchange(field,LONG(desired),LONG(current))==LONG(current);
+       }
+     }
+   }
+ }__except(EXCEPTION_EXECUTE_HANDLER){ok=0;}
+ if(locked){
+   __try{reinterpret_cast<LockFn>(g_base+kUnlockRva)(uiLock);}
+   __except(EXCEPTION_EXECUTE_HANDLER){ok=0;}
+ }
+ return ok!=0;
+}
 }  // namespace gameHud
 static constexpr uint32_t kUnarmedSpec = 0x5595784Fu;    // verified Unarmed weapon hash in GTA VI 1.0.2.1
 // This makes the marker participate in the map's Activity styling/filter. The
