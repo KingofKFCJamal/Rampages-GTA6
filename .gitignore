@@ -1,0 +1,13 @@
+/build/
+/out/
+.vs/
+*.user
+*.asi
+*.dat
+*.log
+*.bak
+*.tmp
+*.zip
+*.pdb
+*.clear-once
+*.retry-heat

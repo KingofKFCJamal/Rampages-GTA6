@@ -1,0 +1,13 @@
+The wallet code in support.h (namespace wallet) is a port of
+Kerosene's src/wallet.cpp:
+
+  MIT License — Copyright (c) 2026 ACDevkit and the Kerosene contributors
+  (https://github.com/ACDevkit/Kerosene)
+
+  The payment method inside it is worldsmith's (worldsmithh and the
+  worldsmith contributors, GPL-3.0-or-later), with addresses found in
+  1.0.2.1 by woxa99 (pull request #20); the address checks follow KillianG/gta6-mod-sdk and letilav0/VISE (both MIT).
+
+Adapted from the Fight Club ViceHook port for BuckMe deposits only.
+Model hashing is from Kerosene util.cpp, with lowercase inputs.
+Managed array layout follows Kerosene game.cpp.
