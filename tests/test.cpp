@@ -74,7 +74,8 @@ int main(){
       !heat::clearRecord(r) || record[52] || heat::clearRecord(r)) return 8;
  }
  puts("PASS: six simulated heat tiers and invalid records");
- static_assert(reachableMove(25,true) && !reachableMove(25.01f,true) && !reachableMove(1,false));
+ static_assert(reachableMove(25,25,true) && !reachableMove(25.01f,1,true) && !reachableMove(1,1,false));
+ static_assert(!reachableMove(1,26,true) && !reachableMove(25,50,true) && reachableMove(5,20,true));
  for(int i=0;i<countSites;i++) for(int j=0;j<i;j++){
    float x=sites[i].x-sites[j].x,y=sites[i].y-sites[j].y;
    if(x*x+y*y<=40000) printf("Nearby pair: %s and %s\n",sites[i].name,sites[j].name);

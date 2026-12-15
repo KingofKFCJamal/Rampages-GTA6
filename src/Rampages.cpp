@@ -807,7 +807,11 @@ void idle(Ped p,int press){
  bool onFoot=!IS_PED_IN_ANY_VEHICLE(p,TRUE,FALSE,FALSE);
  bool standing=onFoot && !ENTITY::IS_ENTITY_IN_AIR(p) && !PED::IS_PED_SWIMMING(p);
  static int hinted=-1;
- if(standing && reachableMove(d,onFoot)){
+ const float fromStart=hypotf(pos.x-sites[id].x,pos.y-sites[id].y);
+ if(standing && press=='G' && d<=25.f && fromStart>25.f){
+   announce("Stay within 25 m of the original pickup.");return;
+ }
+ if(standing && reachableMove(d,fromStart,onFoot)){
    if(press=='G'){
      for(int j=0;j<countSites;j++){
        if(j!=id && hypotf(pos.x-locations[j].x,pos.y-locations[j].y)<=30.f){
@@ -954,13 +958,13 @@ static void ScriptMain(){
  }
  bool retryHeat=heatStep==0;
  stopCleanup();
- logLine("Rampages: short pickup range v48");
+ logLine("Rampages: short pickup range v49");
  bool readOnce=true;
  for(;;){
    WAIT(0);
    int press=InterlockedExchange(&key,0);
    auto p=PLAYER::PLAYER_PED_ID();
-   if(readOnce && exists(p) && !IS_ENTITY_DEAD(p)){reportBalance(false);readOnce=false;char status[144];snprintf(status,sizeof status,"Rampages v48 | $%d pending | %s",ledger.bank,ledger.sending?"Transfer unconfirmed - claims paused":"B near pickup to claim");announce(status,6.f);}
+   if(readOnce && exists(p) && !IS_ENTITY_DEAD(p)){reportBalance(false);readOnce=false;char status[144];snprintf(status,sizeof status,"Rampages v49 | $%d pending | %s",ledger.bank,ledger.sending?"Transfer unconfirmed - claims paused":"B near pickup to claim");announce(status,6.f);}
    if(recover && exists(p) && !IS_ENTITY_DEAD(p)){
      recoverLegacyLaw(p,recover);recover=0;
    }

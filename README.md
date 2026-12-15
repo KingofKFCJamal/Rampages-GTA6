@@ -1,6 +1,6 @@
 # Rampages GTA6
 
-**1.0.0 | Build V48 | Windows x64 | Story mode**
+**1.0.1 | Build V49 | Windows x64 | Story mode**
 
 Find a skull, walk through the pickup and beat the two-minute clock. Each of the 25 locations gives you one weapon and an objective. Complete all 25 to earn $1,000,000 in first-clear rewards.
 
@@ -11,7 +11,7 @@ Tested on Vodka with game build 1.0.2.1 (1794606036) and ViceHook 0.6.1. Use off
 1. Close the game. Back up your story save and any existing Rampages.dat together.
 2. Install ViceHook separately from https://github.com/0x000NULL/vicehook if needed.
 3. Copy Rampages.asi into the same mods folder as ViceHook.dll. Replace the old ASI when upgrading and keep Rampages.dat.
-4. Launch the game. Look for the Rampages v48 notification and skull icons on the map.
+4. Launch the game. Look for the Rampages v49 notification and skull icons on the map.
 
 The game creates Rampages.dat in the mods folder. That folder needs to be writable. The ASI is the only file to install from this archive. No separate images, overlay or trainer menu are needed.
 
@@ -33,7 +33,7 @@ The mod limits gang waves to five active targets. Only eligible kills count. Veh
 | Key | Action |
 | --- | --- |
 | B | Claim pending rewards or check the balance on foot within 5 meters. |
-| G | Move a blocked pickup to your position on foot within 25 meters. This lasts for the current session. |
+| G | Move a blocked pickup to your position on foot within 25 meters of both its current and original positions. This lasts for the current session. |
 | H | Cycle the pickup between the skull models and the crate. |
 | J | Cycle the crystal shell, light spiral and bare pickup. Unavailable effects may be skipped. |
 

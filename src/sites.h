@@ -85,8 +85,8 @@ constexpr float siteRadius(const Site& site){return site.gang<0?150.f:100.f;}
 constexpr bool outsideSite(const Site& site,float meters){
  return meters>siteRadius(site);
 }
-constexpr bool reachableMove(float distance,bool onFoot){
- return onFoot && distance>=0 && distance<=25.f;
+constexpr bool reachableMove(float distance,float fromStart,bool onFoot){
+ return onFoot && distance>=0 && distance<=25.f && fromStart>=0 && fromStart<=25.f;
 }
 
 constexpr unsigned heatTimes[]={0,1000,3000,6000,10000};
