@@ -72,4 +72,15 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-The build checks the objective tables, payout math, boundaries, pickup behavior, NPC bookkeeping and simulated heat records. Rendering, save persistence and police response still need in-game testing.
+<img width="988" height="380" alt="vodka_Ogkm6k60ZF" src="https://github.com/user-attachments/assets/20881e64-e372-4334-8dc8-37b48cd22cef" />
+<img width="1398" height="977" alt="vodka_o3Kufj9Wvd" src="https://github.com/user-attachments/assets/db112650-4e00-407b-9877-8a709a61dd8b" />
+<img width="1140" height="863" alt="vodka_w9q4CpnFrv" src="https://github.com/user-attachments/assets/29f45bf0-485e-4f33-b750-607a789cc9c3" />
+<img width="1299" height="610" alt="CapCut_9zwW1heZM0" src="https://github.com/user-attachments/assets/570c3813-7633-42bf-9be0-201afecb93dd" />
+<img width="1299" height="610" alt="CapCut_4pCOjQH5Dm" src="https://github.com/user-attachments/assets/ca8f4c9b-f15e-40a9-ac7f-39947b6f9f35" />
+<img width="1299" height="610" alt="CapCut_2xgXLnu6gt" src="https://github.com/user-attachments/assets/4273c0bb-d691-400d-98d6-14a0ecdf8a57" />
+<img width="1299" height="610" alt="CapCut_9po93im3Qz" src="https://github.com/user-attachments/assets/ba798b4b-e930-4d3e-80fe-b9649eda44c1" />
+
+
+portwatch-verify-adfh4gnyg2bq
+
+
