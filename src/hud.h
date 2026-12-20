@@ -41,6 +41,20 @@ constexpr bool targetNear(float squaredDistance){
 constexpr bool targetActive(bool armed,bool credited,bool pending,bool retiring,bool dead){
  return armed && !credited && !pending && !retiring && !dead;
 }
+// Script ticks can continue while the simulation is paused. Ignore isolated
+// repeated samples while matching the Fight Club pause and fade checks.
+struct GameplayView {
+ unsigned previous=0;
+ unsigned long long advancedAt=0;
+ bool initialized=false;
+ constexpr bool visible(unsigned game,unsigned long long wall,bool fadedIn,bool escape){
+   if(!initialized || game!=previous){
+     previous=game;advancedAt=wall;initialized=true;
+   }
+
+   return wall-advancedAt<=150 && fadedIn && !escape;
+ }
+};
 struct Anchor {
  float x,y;
  bool visible()const{return x>=0 && x<=1 && y>=0 && y<=1;}

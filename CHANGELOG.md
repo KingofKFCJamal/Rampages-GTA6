@@ -1,3 +1,7 @@
+# Rampages GTA6 1.3.1 (V77)
+
+Hide the pickup card, stats, timer, results and overhead arrows while the pause menu or map is open. Native map icons remain available. Save format and controls are unchanged.
+
 # Rampages GTA6 1.3.0 (V75)
 
 - Gang missions now show moving minimap dots and overhead arrows for visible targets within 20 meters. Vehicle missions keep their existing behavior.

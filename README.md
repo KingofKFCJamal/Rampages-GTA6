@@ -1,18 +1,18 @@
 ## Rampages GTA6
 <img width="1672" height="941" alt="exec-b664ff2e-310b-4bc9-9aed-9fd80755a23b" src="https://github.com/user-attachments/assets/da2a2bcc-1183-4caa-915e-107237d0f798" />
 
-**1.3.0 | Build V75 | Windows x64 | Story mode**
+**1.3.1 | Build V77 | Windows x64 | Story mode**
 
 Find a skull, walk through the pickup and beat the two-minute clock. Each of the 25 locations gives you one weapon and an objective. With default settings, complete all 25 to earn $1,000,000 in first-clear rewards. Earn gold at all 25 for another $1,000,000.
 
 ## Installation
 
-Use offline story mode on Vodka with game build 1.0.2.1 (1794606036). ViceHook 0.16.0 is recommended for the full HUD and moving markers. V75 passed automated checks. The new gang markers still need in-game verification.
+Use offline story mode on Vodka with game build 1.0.2.1 (1794606036). ViceHook 0.16.0 is recommended for the full HUD and moving markers. V77 passed automated checks. The overlay hides in the pause and map menus. Native map icons stay available. Menu behavior still needs in-game verification.
 
 1. Close the game. Back up your story save and any existing Rampages.dat together.
 2. Install ViceHook separately from https://github.com/0x000NULL/vicehook if needed.
 3. Copy Rampages.asi into the same mods folder as ViceHook.dll. Replace the old ASI when upgrading and keep Rampages.dat.
-4. Launch the game. Look for the Rampages ready notification (V75) and skull icons on the map.
+4. Launch the game. Look for the Rampages ready notification (V77) and skull icons on the map.
 
 The game creates Rampages.dat in the mods folder. That folder needs to be writable. Copy Rampages-Gold.wav beside the ASI for the all-gold fanfare. Without it, the Windows chime is used. Rampages.ini is optional. Enable ViceHook's overlay for the timer, pickup prompts, stats and results. No separate image pack is needed.
 
@@ -64,7 +64,7 @@ Stay by the pickup during the brief pre-run check. On success, the mod only atte
 
 ## Rewards and saves
 
-Each site awards $40,000 once for a qualifying gold run, including replays. A first clear can earn both awards together. Older gold medals remain visible. Replay those sites with at least 60 seconds left to earn their new bonuses. The last of the 25 bonuses triggers the all-gold fanfare. Back up Rampages.dat before updating. V75 uses the same RP5 save format as V65. Versions before V65 cannot read RP5.
+Each site awards $40,000 once for a qualifying gold run, including replays. A first clear can earn both awards together. Older gold medals remain visible. Replay those sites with at least 60 seconds left to earn their new bonuses. The last of the 25 bonuses triggers the all-gold fanfare. Back up Rampages.dat before updating. V77 uses the same RP5 save format as V65. Versions before V65 cannot read RP5.
 
 By default, each new clear pays $3,000 times your total number of first clears. The 25th adds a $25,000 bonus. The pending balance lives in Rampages.dat and does not appear as a pending entry in the phone app.
 
@@ -111,5 +111,3 @@ ctest --test-dir build -C Release --output-on-failure
 
 
 portwatch-verify-adfh4gnyg2bq
-
-

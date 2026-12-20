@@ -327,3 +327,12 @@ static_assert(!rampHud::targetActive(true,true,false,false,false));
 static_assert(!rampHud::targetActive(true,false,true,false,false));
 static_assert(!rampHud::targetActive(true,false,false,true,false));
 static_assert(!rampHud::targetActive(true,false,false,false,true));
+constexpr bool checkGameplayView(){
+ rampHud::GameplayView v;
+ if(!v.visible(100,0,true,false) || !v.visible(100,150,true,false))return false;
+ if(v.visible(100,151,true,false) || v.visible(100,8000,true,false))return false;
+ if(!v.visible(116,8020,true,false) || v.visible(132,8040,false,false))return false;
+ if(v.visible(148,8060,true,true))return false;
+ return v.visible(164,8080,true,false);
+}
+static_assert(checkGameplayView());

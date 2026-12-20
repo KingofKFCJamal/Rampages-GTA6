@@ -1,4 +1,5 @@
 #include "support.h"
+#include "MenuVisibility.h"
 #include "sites.h"
 #include <vector>
 #include <bitset>
@@ -667,7 +668,7 @@ void arrow(Ped e,Vector3 root){
    poly(outer,3,0x190C21FF);poly(inner,3,rampHud::pink);
  }else drawText("v",x,y-.023f,.022f,rampHud::pink,1);
 }
-void update(unsigned t){
+void update(unsigned t,bool drawArrows){
  static auto add=hook<Add>("mapMarkerAddForEntity");
  static auto removeIcon=hook<Remove>("mapMarkerRemove");
  if(!exists(owner)||IS_ENTITY_DEAD(owner)){clearAll();return;}
@@ -687,6 +688,7 @@ void update(unsigned t){
      marker.id=add(e,joaat("blip_style_objective"));
      if(!marker.id)logLine("Rampages: target marker unavailable");
    }
+   if(!drawArrows)continue;
    const auto at=GET_ENTITY_COORDS(e,FALSE);
    float dx=here.x-at.x,dy=here.y-at.y,dz=here.z-at.z;
    if(rampHud::targetNear(dx*dx+dy*dy+dz*dz))arrow(e,at);
@@ -1052,17 +1054,26 @@ void idle(Ped p,int press){
 // inside spawnPed, spawnObject, giveWeapon or a transfer. This sibling fiber
 // runs on the same script thread and never waits inside a drawing pass.
 static void HudMain(){
- logLine("Rampages v75: HUD fiber running");
+ logLine("Rampages v77: HUD fiber running");
+ rampHud::GameplayView view;
+ HudVisibility menus;
+
  for(;;){
    WAIT(0);
+   const unsigned game=now();
+   const bool menusClear=menus.gameplay();
+   const bool visible=view.visible(game,GetTickCount64(),CAM::IS_SCREEN_FADED_IN()!=FALSE,
+                                   (GetAsyncKeyState(VK_ESCAPE)&0x8000)!=0) && menusClear;
    if(active>=0){
      const auto& s=locations[active];
-     unsigned elapsed=now()-startTime;
+     unsigned elapsed=game-startTime;
      unsigned left=elapsed>=config.limit()?0:config.limit()-elapsed;
      observeWhileLoading(elapsed);
-     if(s.gang>=0)targetTags::update(startTime+elapsed);
+     if(s.gang>=0)targetTags::update(game,visible);
+     if(!visible)continue;
      rampHud::live(s,guns[s.gun].name,left,score,edgeMeters,nearEdge);
-   }else if(preparing>=0){
+   }else if(!visible)continue;
+   else if(preparing>=0){
      rampHud::Panel panel(96,rampHud::pink);
      panel.tag("PREPARING");
      panel.text("Stay by the skull",18,55,23,rampHud::white);
@@ -1110,7 +1121,7 @@ static void ScriptMain(){
  snprintf(marker,sizeof marker,"RAMPAGES_%lu_SITE_0",GetCurrentProcessId());
  if(!GetEnvironmentVariableA(migrated,nullptr,0) && GetEnvironmentVariableA(marker,nullptr,0) && !recover) recover=5;
  SetEnvironmentVariableA(migrated,"1");
- logLine("Rampages v75");
+ logLine("Rampages v77");
  bool readOnce=true;
  for(;;){
    WAIT(0);
@@ -1119,7 +1130,7 @@ static void ScriptMain(){
    auto p=PLAYER::PLAYER_PED_ID();
    if(readOnce && exists(p) && !IS_ENTITY_DEAD(p)){
      reportBalance(false);readOnce=false;
-     rampHud::note.set("Rampages ready",ledger.sending?"Transfer unconfirmed. Claims paused.":"$"+rampHud::number(ledger.bank)+" pending in BuckMe",3.f,rampHud::pink,"V75");
+     rampHud::note.set("Rampages ready",ledger.sending?"Transfer unconfirmed. Claims paused.":"$"+rampHud::number(ledger.bank)+" pending in BuckMe",3.f,rampHud::pink,"V77");
    }
    if(recover && exists(p) && !IS_ENTITY_DEAD(p)){
      recoverLegacyLaw(p,recover);recover=0;
