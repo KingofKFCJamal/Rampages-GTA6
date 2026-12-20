@@ -14,6 +14,7 @@ constexpr Weapon guns[]={
 constexpr const char* gangs[]={"Cash City","Final Chapter","Guardia","Kingfishers","Kolt & Associates","M7 Mara","La Polilla Negra","San4San"};
 constexpr const char* models[]={"cashcity","finalchapter","guardia","kingfishers","koltandassoc","m7mara","polillanegra","san4san"};
 #include "career.h"
+#include "hud.h"
 #include "fanfare.h"
 #pragma comment(lib,"winmm.lib")
 Options config;
@@ -21,11 +22,8 @@ Career stats;
 Ledger ledger;
 bool dirty=false;
 void announce(const char* text,float duration=3.5f){
- bool posted=gameHud::postToast(text,duration);
-
- char line[320];
- snprintf(line,sizeof line,"Rampages [%s]: %s",posted?"game HUD":"native HUD unavailable",text);
- logLine(line);
+ rampHud::note.set("Rampages",text,duration);
+ logLine(text);
 }
 bool save(){
  auto file=pluginPath("Rampages.dat"),tmp=file+".new";
@@ -254,8 +252,11 @@ void setHeight(int i,float z){
  if(blips[i] && DOES_BLIP_EXIST(blips[i]) && nativeExists(0x1DC2B631B0098B0Aull))
    HUD::SET_BLIP_COORDS(blips[i],{locations[i].x,locations[i].y,z});
 }
-unsigned startTime,lastSpawn,lastScan,nextUpdate;
-int prompted=-1,lastReported=-1;
+unsigned startTime,lastSpawn,lastScan;
+int statsSite=-1,lastReported=-1;
+int panelSite=-1,nextPanel=-1,edgeMeters=0;
+bool panelStats=false,nextStats=false;
+ULONGLONG statsUntil=0;
 Hash oldGun;
 bool borrowed;
 volatile LONG key,statsEnabled;
@@ -297,7 +298,8 @@ struct SpawnState {
  Ped source{};
  Hash cause=0;
  unsigned checked=0,lastEngaged=0,redirects=0,lastOrder=0;
- bool retiring=false;
+ bool retiring=false,damageSeen=false,credited=false,reportedStop=false;
+ MeleeFinish melee{};
 };
 #include "roster.h"
 Roster<Ped> roster;
@@ -364,6 +366,64 @@ void engageTarget(Ped e,Ped p,SpawnState& state){
  TASK_COMBAT_PED(e,p,0,16,0,0);
  state.lastOrder=now();
 }
+bool loadingGang=false;
+bool observeTarget(Ped e,Ped p,SpawnState& state,unsigned t,bool dead,Hash assigned){
+ if(state.credited)return true;
+ const int hp=GET_ENTITY_HEALTH(e);
+ static const bool canKO=nativeExists(0x153112DE9E89808Cull)!=FALSE;
+ static const bool canTask=nativeExists(0x79CD772A880E4147ull)!=FALSE;
+ static const bool canWrithe=nativeExists(0xD91829BF21492ADEull)!=FALSE;
+ static const bool canFatal=nativeExists(0xA912A57F27C6BAF8ull)!=FALSE;
+ static const bool canDying=nativeExists(0x7736AFC7CCE82124ull)!=FALSE;
+ static const bool canTarget=nativeExists(0xED6802C6E75C1611ull)!=FALSE;
+ const bool ko=!dead && canKO && PED::WAS_PED_KNOCKED_OUT(e);
+ const int task=!dead && !ko && canTask?TASK::GET_SCRIPT_TASK_STATUS(e,0x4E4613B8u,FALSE):7;
+ const bool writhe=!dead && canWrithe && TASK::IS_PED_IN_WRITHE(e);
+ const bool fatal=!dead && canFatal && PED::IS_PED_FATALLY_INJURED(e);
+ const bool dying=!dead && canDying && PED::IS_PED_DEAD_OR_DYING(e,FALSE);
+ const bool damaged=ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(e,p,TRUE,TRUE) ||
+                    ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(e,p,TRUE,FALSE);
+ const bool lost=hp<state.hp;
+ if(damaged && (!state.damageSeen || lost || !state.hit) && currentWeapon(p)==assigned){
+   state.hit=true;state.hitAt=t;
+ }
+ state.hp=hp;state.damageSeen=damaged;
+ if(dead)return false; // Death attribution still checks source and weapon.
+ const bool rising=IS_PED_GETTING_UP(e)!=FALSE;
+ const bool targeted=canTarget && PED::GET_MELEE_TARGET_FOR_PED(p)==e;
+ const bool finisher=state.melee.update(t,targeted,lost,hp,state.hit && t-state.hitAt<=550,
+                                        IS_PED_RAGDOLL(e)!=FALSE,rising);
+ const bool stopped=gangIncapacitated(false,ko,task,writhe,fatal,dying) || finisher;
+ bool conflict=false;
+ if(stopped && (fatal || dying) && !ko && task!=1 && !writhe){
+   auto source=PED::GET_PED_SOURCE_OF_DEATH(e);
+   auto cause=PED::GET_PED_CAUSE_OF_DEATH(e);
+   conflict=(source.valid() && source!=p) || (cause && cause!=assigned);
+ }
+ state.credited=!conflict && creditKnockout(stopped,state.hit,t-state.hitAt,rising);
+ if(state.credited && score<locations[active].goal)++score;
+ if(state.credited || lost || (stopped && !state.reportedStop)){
+   char line[240];
+   snprintf(line,sizeof line,"Rampages: slot=%d hp=%d hit=%d age=%u KO=%d task=%d writhe=%d fatal=%d dying=%d melee=%d rising=%d conflict=%d score=%d %s",
+     int(&state-spawnState),hp,state.hit,state.hit?t-state.hitAt:0,ko,task,writhe,fatal,dying,finisher,rising,conflict,score,
+     state.credited?"credited":stopped?"awaiting attribution":"still active");
+   logLine(line);
+ }
+ state.reportedStop=stopped;
+ return state.credited;
+}
+// The gameplay fiber yields inside ViceHook loading calls. Watch existing
+// targets in the sibling fiber during those gaps, leaving cleanup to gangWave.
+void observeWhileLoading(unsigned elapsed){
+ if(!loadingGang || elapsed>=config.limit() || !exists(owner) || IS_ENTITY_DEAD(owner))return;
+ const auto& s=locations[active];
+ for(auto eIndex=0;eIndex<5 && score<s.goal;++eIndex){
+   auto& state=spawnState[eIndex];
+   Ped e=foes[eIndex];
+   if(!state.armed || state.retiring || state.credited || !exists(e))continue;
+   observeTarget(e,owner,state,startTime+elapsed,IS_ENTITY_DEAD(e)!=FALSE,guns[s.gun].key);
+ }
+}
 void gangWave(Ped p,int gang){
  int occupied=0,ready=0,waiting=0;
  const auto origin=GET_ENTITY_COORDS(p,FALSE);
@@ -375,13 +435,13 @@ void gangWave(Ped p,int gang){
    if(state.retiring){++waiting;continue;}
    const unsigned t=now();
    const bool dead=IS_ENTITY_DEAD(e)!=FALSE;
-   const int hp=GET_ENTITY_HEALTH(e);
    const Hash assigned=guns[sites[active].gun].key;
-   if((hp<state.hp || (dead && !state.pending)) && currentWeapon(p)==assigned &&
-      ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(e,p,TRUE,FALSE)){
-     state.hit=true;state.hitAt=t;
+   if(observeTarget(e,p,state,t,dead,assigned)){
+     // Retire the slot now so a later death cannot score a second time.
+     roster.retire(e,t,4000);
+     e={};slot=&e;
+     continue;
    }
-   state.hp=hp;
    if(dead){
      if(!state.pending){state.pending=true;state.deadAt=t;}
      auto src=PED::GET_PED_SOURCE_OF_DEATH(e);
@@ -450,7 +510,9 @@ void gangWave(Ped p,int gang){
      continue;
    }
    if(!state.armed && score<locations[active].goal){
+     loadingGang=true;
      giveWeapon(e,guns[3].key);
+     loadingGang=false;
      if(!exists(e) || !exists(p)) continue;
      SET_ENTITY_VISIBLE(e,TRUE);
      if(!visibleTarget(e) || IS_ENTITY_DEAD(e)) continue;
@@ -486,7 +548,11 @@ void gangWave(Ped p,int gang){
    return;
  }
  auto model=modelKey(std::string(++modelSequence%3?"g_m_m_":"g_f_m_")+models[gang]+"_00");
- if(spawnPed(model,pos,0,slot)&&exists(*slot)){
+ spawnState[slot-foes]={};
+ loadingGang=true;
+ bool spawned=spawnPed(model,pos,0,slot);
+ loadingGang=false;
+ if(spawned&&exists(*slot)){
    auto actualKey=vh::invoke<uint64_t>(0x6DEF2C9A2589560Cull,*slot);
    roster.records.push_back({*slot,actualKey?actualKey:model});
    rememberRoster();
@@ -561,11 +627,79 @@ void serviceFrame(){
  recoverLoan(p);
  cleanRoster();
 }
-void finish(bool success,bool leftArea=false){
+namespace targetTags {
+struct Marker {Ped ped{};int id=0;unsigned retry=0;};
+Marker markers[5]{};
+template<class T> T hook(const char* name){
+ return reinterpret_cast<T>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"),name));
+}
+using Add=int(*)(Entity,uint32_t);
+using Remove=BOOL(*)(int);
+using Poly=void(*)(const float*,int,uint32_t);
+void clear(Marker& marker){
+ static auto removeIcon=hook<Remove>("mapMarkerRemove");
+ if(marker.id && removeIcon)removeIcon(marker.id);
+ marker={};
+}
+void clearAll(){for(auto& marker:markers)clear(marker);}
+void arrow(Ped e,Vector3 root){
+ static const bool project=nativeExists(0x3374F13934AF2850ull)!=FALSE;
+ static const bool occlusion=nativeExists(0x7B9BA9DBEBFE7717ull)!=FALSE;
+ static const bool bones=nativeExists(0xBF1794B1E83F8039ull)&&nativeExists(0x41A551CEC0BD72F7ull);
+ if(!project || !ENTITY::IS_ENTITY_VISIBLE(e) || !ENTITY::IS_ENTITY_ON_SCREEN(e) ||
+    (occlusion && ENTITY::IS_ENTITY_OCCLUDED(e)))return;
+ auto point=root;point.z+=1.18f;
+ if(bones && PED::GET_PED_BONE_INDEX(e,0x796E)>=0){
+   auto head=PED::GET_PED_BONE_COORDS(e,0x796E,Vector3{});
+   if(head.z>root.z+.15f && head.z<root.z+2.f && hypotf(head.x-root.x,head.y-root.y)<1.5f){
+     point=head;point.z+=.27f;
+   }
+ }
+ alignas(16) float u[4]{},v[4]{};
+ if(!GRAPHICS::GET_SCREEN_COORD_FROM_WORLD_COORD(point,Any(u),Any(v)))return;
+ float x=u[0],y=v[0];
+ if(!(x>.012f && x<.988f && y>.025f && y<.99f))return;
+ static auto poly=hook<Poly>("drawPoly");
+ if(poly){
+   const float w=.012f/rampHud::aspect;
+   float outer[]={x-w,y-.020f,x+w,y-.020f,x,y};
+   float inner[]={x-w*.74f,y-.0178f,x+w*.74f,y-.0178f,x,y-.004f};
+   poly(outer,3,0x190C21FF);poly(inner,3,rampHud::pink);
+ }else drawText("v",x,y-.023f,.022f,rampHud::pink,1);
+}
+void update(unsigned t){
+ static auto add=hook<Add>("mapMarkerAddForEntity");
+ static auto removeIcon=hook<Remove>("mapMarkerRemove");
+ if(!exists(owner)||IS_ENTITY_DEAD(owner)){clearAll();return;}
+ const auto here=GET_ENTITY_COORDS(owner,FALSE);
+ rampHud::viewport();
+ for(int i=0;i<5;++i){
+   auto& marker=markers[i];
+   const auto& state=spawnState[i];
+   auto e=foes[i];
+   if(marker.ped!=e)clear(marker);
+   if(!exists(e) || !rampHud::targetActive(state.armed,state.credited,state.pending,state.retiring,IS_ENTITY_DEAD(e)!=FALSE)){
+     if(marker.ped.valid())clear(marker);
+     continue;
+   }
+   if(!marker.id && add && removeIcon && (!marker.ped.valid() || t-marker.retry>=1000)){
+     marker.ped=e;marker.retry=t;
+     marker.id=add(e,joaat("blip_style_objective"));
+     if(!marker.id)logLine("Rampages: target marker unavailable");
+   }
+   const auto at=GET_ENTITY_COORDS(e,FALSE);
+   float dx=here.x-at.x,dy=here.y-at.y,dz=here.z-at.z;
+   if(rampHud::targetNear(dx*dx+dy*dy+dz*dz))arrow(e,at);
+ }
+}
+}
+
+void finish(bool success,bool leftArea=false,const char* reason="You died."){
  int id=active;
  unsigned duration=now()-startTime;
  if(duration>=config.limit()) success=false;
  heat::cursor=0;
+ targetTags::clearAll();
  stats.creditTargets(id,score);
  active=-1;
  roster.end(now());
@@ -580,7 +714,12 @@ void finish(bool success,bool leftArea=false){
  }
  for(auto& e:foes) e={};
  cars.clear();
- if(!success){save();announce(leftArea?"RAMPAGE FAILED | You left the area.":"RAMPAGE FAILED | Walk through the pickup to retry.");return;}
+ if(!success){
+   std::string why=leftArea?"You left the rampage area.":duration>=config.limit()?"Time ran out.":reason;
+   why+=save()?"|Walk through the skull to retry.":"|Progress could not be saved.";
+   rampHud::note.set("RAMPAGE FAILED",why,4.5f,rampHud::alarm,locations[id].name,true);
+   return;
+ }
  clearRunHeat(owner);
  const bool firstClear=(ledger.mask&(1u<<id))==0;
  bool improved=stats.record(id,duration,config.limit());
@@ -591,17 +730,18 @@ void finish(bool success,bool leftArea=false){
  if(pay || medal){blips[id]=0;ensureMarker(id);}
  int n=int(std::bitset<32>(ledger.mask).count());
  bool finale=firstClear && n==countSites;
- if(!save()) return;
- char msg[220],money[64];
- if(pay && medal) snprintf(money,sizeof money,"+$%d clear | +$40,000 gold",pay);
- else if(medal) strcpy_s(money,"+$40,000 gold pending");
- else if(pay) snprintf(money,sizeof money,"+$%d pending",pay);
- else strcpy_s(money,"Replay | No payout");
- snprintf(msg,sizeof msg,"%s %d/25 | %u:%02u.%03u%s%s | %s",
-   goldFinale?"ALL GOLD!":finale?"ALL RAMPAGES COMPLETE!":"PASSED",n,duration/60000,duration/1000%60,duration%1000,
-   config.limit()-duration>=60000?" | GOLD":"",improved?" | New best":"",money);
- if(goldFinale) strcat_s(msg,"\n$1,000,000 in gold bonuses earned!");
- announce(msg,(goldFinale||finale)?9.f:5.f);
+ bool saved=save();
+ bool hasGold=(stats.gold&(1u<<id))!=0;
+ std::string body=goldFinale?"All 25 Gold medals earned!":medal?"Gold medal earned!":
+    hasGold?"Gold already earned here.":config.seconds>60?"Replay for Gold in "+rampHud::timer(config.seconds-60)+" or less.":"Gold needs 60 seconds left.";
+ if(finale) body+="|All 25 rampages complete!";
+ body+="|"+rampHud::elapsed(duration)+(improved?"  /  New personal best":"  /  Finish time");
+ if(!saved) body+="|Progress could not be saved.";
+ else if(pay+medal) body+="|+$"+rampHud::number(pay+medal)+" pending in BuckMe";
+ else body+="|Replay  /  No payout";
+ if(goldFinale) body+="|$1,000,000 in Gold bonuses!";
+ rampHud::note.set("RAMPAGE PASSED",body,(goldFinale||finale)?9.f:6.f,
+    hasGold?rampHud::gold:rampHud::mint,std::to_string(n)+" / 25 CLEARED",true);
  if(goldFinale){
    if(!goldFanfare(pluginPath("Rampages-Gold.wav"))) PlaySoundW(L"SystemAsterisk",nullptr,SND_ALIAS|SND_ASYNC);
  }else if(finale) PlaySoundW(L"SystemAsterisk",nullptr,SND_ALIAS|SND_ASYNC);
@@ -619,20 +759,19 @@ void begin(Ped p,int id){
  if(!exists(p)) return;
 
  lastHeatScan=now()-5000;
+ edgeMeters=int(siteRadius(locations[id]));
  nextWaveLog=lastReplacement=now();
  owner=p;active=id;failedSpawns=modelSequence=score=serial=0;
  SET_CURRENT_PED_WEAPON(p,gun,TRUE,0,FALSE,FALSE,0);
  WEAPON::SET_PED_INFINITE_AMMO_CLIP(p,TRUE);
  startTime=lastSpawn=now();lastScan=startTime-200;
- nextUpdate=3000;lastReported=0;
- char msg[160];
- auto s=locations[id];
- snprintf(msg,sizeof msg,"RAMPAGE  %u:%02u  |  %s  |  %s  |  %d m radius",config.seconds/60,config.seconds%60,objective(s).c_str(),guns[s.gun].name,int(siteRadius(s)));
- announce(msg,2.9f);
+ lastReported=0;
+ rampHud::note.until=0;
 }
 void run(Ped p){
  unsigned elapsed=now()-startTime;
- if(p!=owner || !exists(p)||IS_ENTITY_DEAD(p)||elapsed>=config.limit()){finish(false);return;}
+ if(!exists(p)||IS_ENTITY_DEAD(p)||elapsed>=config.limit()){finish(false);return;}
+ if(p!=owner){finish(false,false,"You switched characters.");return;}
  int currentStars=PLAYER::GET_PLAYER_WANTED_LEVEL(p);
  if(!observedPursuit && (currentStars>0 || wantedScore(p)>0)) observedPursuit=true;
  if(observedPursuit && !heat::cursor && heat::session.valid && (currentStars!=lastStars || now()-lastHeatScan>=5000)){
@@ -648,19 +787,19 @@ void run(Ped p){
    finish(false,true);return;
  }
  int remaining=int(ceilf(siteRadius(s)-distance));
- if(remaining<=20 && !nearEdge){nearEdge=true;nextUpdate=elapsed;}
+ edgeMeters=remaining;
+ if(remaining<=20) nearEdge=true;
  if(remaining>25) nearEdge=false;
  if(currentWeapon(p)!=gun.key){
    if(elapsed>4000 && !WEAPON::HAS_PED_GOT_WEAPON(p,gun.key,0,FALSE)){
-     finish(false);
-     announce("Rampage equipment lost.");
+     finish(false,false,"You lost the assigned weapon.");
      return;
    }
    PLAYER::DISABLE_PLAYER_FIRING(PLAYER::GET_PLAYER_INDEX(),TRUE);
    SET_CURRENT_PED_WEAPON(p,gun.key,TRUE,0,FALSE,FALSE,0);
  }
  WEAPON::SET_PED_INFINITE_AMMO_CLIP(p,TRUE);
- unsigned t=(config.limit()+999-elapsed)/1000;
+
 
  if(s.gang<0) vehicles(p); else gangWave(p,s.gang);
  if(score!=lastReported){
@@ -669,20 +808,7 @@ void run(Ped p){
    logLine(line);
    lastReported=score;
  }
- if(elapsed>=nextUpdate && score<s.goal){
-   unsigned interval=(t<=10 || nearEdge)?1000:3000;
-   nextUpdate=elapsed+interval;
-   char status[150];
-   snprintf(status,sizeof status,"RAMPAGE  %u:%02u  |  %s",t/60,t%60,objective(s,score).c_str());
-   size_t len=strlen(status);
-   snprintf(status+len,sizeof(status)-len," | %s%d m to edge",nearEdge?"TURN BACK  ":"",remaining);
-   announce(status,float(interval)/1000.f-.1f);
-   if(s.gang<0){
-     char line[96];
-     snprintf(line,sizeof line,"Rampages: tracking %zu vehicles",cars.size());
-     logLine(line);
-   }
- }
+
  if(score>=s.goal){
    if(!exists(p) || IS_ENTITY_DEAD(p) || now()-startTime>=config.limit()){finish(false);return;}
    auto endPos=GET_ENTITY_COORDS(p,FALSE);
@@ -782,12 +908,13 @@ void idle(Ped p,int press){
      preparing=-1;heat::cursor=0;gate={};
    }else{
      heat::tick();
-     if(!heat::cursor){preparing=-1;removePickup();prompted=-1;begin(p,id);}
+     if(!heat::cursor){preparing=-1;removePickup();statsSite=-1;begin(p,id);}
+
      return;
    }
  }
  if(nearby!=id){
-   prompted=-1;
+   statsSite=-1;
 
    removePickup();gate={};nearby=id;if(id>=0) probeAt[id]=0;
  }
@@ -820,15 +947,15 @@ void idle(Ped p,int press){
      removePickup();gate={};
      locations[id].x=pos.x;locations[id].y=pos.y;probeAt[id]=0;
 
-     s=locations[id];attempt=0;prompted=-1;d=0;press=0;
-   }else if(!inStartZone(d,!onFoot) && hinted!=id){
+     s=locations[id];attempt=0;statsSite=-1;d=0;press=0;
+   }else if(!inStartZone(d,!onFoot) && hinted!=id && !rampHud::note.visible()){
      hinted=id;
-     char tip[150];snprintf(tip,sizeof tip,"%s | Blocked pickup? G moves it here for this session.",s.name);announce(tip);
+     rampHud::note.set(s.name,"Blocked pickup? Press G to move it here.",3.f,rampHud::pink,"PICKUP");
    }
  }
  if(d>45.f){
    if(pickup.valid()) removePickup();
-   prompted=-1;gate={};attempt=0;probeAt[id]=0;return;
+   statsSite=-1;gate={};attempt=0;probeAt[id]=0;return;
  }
  const bool completed=(ledger.mask&(1u<<id))!=0;
  // Probe from the player's layer, even when the pickup is already streamed.
@@ -894,27 +1021,19 @@ void idle(Ped p,int press){
      GRAPHICS::DRAW_LIGHT_WITH_RANGE(glow,red,green,blue,2.6f,65.f+30.f*pulse);
    }
  }
- if(!inStartZone(d,!onFoot)){prompted=-1;gate={};return;}
+ if(!inStartZone(d,!onFoot)){statsSite=-1;gate={};return;}
  const bool canShowStats=statsNear(d,fabsf(pos.z-floorZ[id]),standing);
  if(canShowStats) InterlockedExchange(&statsEnabled,1);
- if(press=='T' && canShowStats){
-     auto summary=careerSummary(stats,id);
-     prompted=id;announce(summary.c_str(),7.f);return;
-   }
- if(prompted!=id && !press){
-   prompted=id;
-   char prompt[240],best[64]{};
-   unsigned t=stats.best[id];
-   if(t) snprintf(best,sizeof best," | Best %u:%02u.%03u%s",t/60000,t/1000%60,t%1000,gold?" GOLD":"");
-   snprintf(prompt,sizeof prompt,"%s%s\n%s in %u:%02u\n%s%s%s",
-      s.name,best,objective(s).c_str(),config.seconds/60,config.seconds%60,
-      completed?((stats.paidGold&(1u<<id))?"Walk through to replay ($0)":"Replay for gold (+$40,000)"):"Walk through to start",
-      ledger.bank&&!ledger.sending?"\nB - Claim rewards":"",
-      canShowStats?"\nT - View stats":"");
-   announce(prompt,5.f);
+ if(rampHud::note.tag=="PICKUP") rampHud::note.until=0;
+ if(!canShowStats || GetTickCount64()>=statsUntil) statsSite=-1;
+ if(press=='T' && canShowStats && !(rampHud::note.visible() && rampHud::note.center)){
+   statsSite=statsSite==id?-1:id;
+   statsUntil=GetTickCount64()+7000;
+   rampHud::note.until=0;
  }
  bool trigger=gate.enter(d,fabsf(pos.z-floorZ[id]),standing,press=='B'||pendingLoan!=0);
  if(press=='B'){
+   statsSite=-1;
    if(dirty) save();
    if(ledger.bank && !ledger.sending) collect(); else reportBalance(true);
    return;
@@ -922,7 +1041,52 @@ void idle(Ped p,int press){
  if(trigger && (!dirty || save())){
    preparing=id;preparingPed=p;attempt=0;
    heat::start(true);
-   announce("Preparing rampage | Stay by the pickup",2.f);
+   statsSite=-1;
+   rampHud::note.until=0;
+ }else{
+   nextPanel=id;
+   nextStats=canShowStats;
+ }
+}
+// ViceHook clears its list every tick. Gameplay may yield for several ticks
+// inside spawnPed, spawnObject, giveWeapon or a transfer. This sibling fiber
+// runs on the same script thread and never waits inside a drawing pass.
+static void HudMain(){
+ logLine("Rampages v75: HUD fiber running");
+ for(;;){
+   WAIT(0);
+   if(active>=0){
+     const auto& s=locations[active];
+     unsigned elapsed=now()-startTime;
+     unsigned left=elapsed>=config.limit()?0:config.limit()-elapsed;
+     observeWhileLoading(elapsed);
+     if(s.gang>=0)targetTags::update(startTime+elapsed);
+     rampHud::live(s,guns[s.gun].name,left,score,edgeMeters,nearEdge);
+   }else if(preparing>=0){
+     rampHud::Panel panel(96,rampHud::pink);
+     panel.tag("PREPARING");
+     panel.text("Stay by the skull",18,55,23,rampHud::white);
+   }else if(rampHud::note.visible()) rampHud::note.draw();
+   else if(panelSite>=0){
+     const int id=panelSite;
+     const auto& s=locations[id];
+     unsigned bit=1u<<id;
+     rampHud::Anchor pin{};
+     const rampHud::Anchor* placement=nullptr;
+     static const bool project=nativeExists(0x3374F13934AF2850ull)!=FALSE;
+     if(project){
+       Vector3 point=exists(pickup)?GET_ENTITY_COORDS(pickup,FALSE):Vector3{s.x,s.y,height[id]};
+       point.z+=.36f;
+       alignas(16) float u[4]{},v[4]{};
+       if(!GRAPHICS::GET_SCREEN_COORD_FROM_WORLD_COORD(point,Any(u),Any(v)))continue;
+       pin={u[0],v[0]};
+       if(!pin.visible())continue;
+       placement=&pin;
+     }
+     if(statsSite==id && panelStats) rampHud::totals(s,stats,id,placement);
+     else rampHud::pickup(s,guns[s.gun].name,config.seconds,(ledger.mask&bit)!=0,
+          (stats.gold&bit)!=0,(stats.paidGold&bit)!=0,stats.best[id],ledger.bank,ledger.sending,panelStats,placement);
+   }
  }
 }
 static void ScriptMain(){
@@ -937,7 +1101,7 @@ static void ScriptMain(){
  recoverPickup();
  recoverRoster();
  cleanRoster(true);
- if(!load()){announce("Rampages save unavailable. Disabled to protect progress.");for(;;) WAIT(1000);}
+ if(!load()){showNotification("Rampages save unavailable. Disabled to protect progress.");for(;;) WAIT(1000);}
  char value[4]{};
  int recover=GetEnvironmentVariableA(lawKey,value,sizeof value)==1 && value[0]>='1' && value[0]<='6' ? value[0]-'0' : 0;
  // Detect an in-process upgrade from a version that could leave suppression enabled.
@@ -946,22 +1110,27 @@ static void ScriptMain(){
  snprintf(marker,sizeof marker,"RAMPAGES_%lu_SITE_0",GetCurrentProcessId());
  if(!GetEnvironmentVariableA(migrated,nullptr,0) && GetEnvironmentVariableA(marker,nullptr,0) && !recover) recover=5;
  SetEnvironmentVariableA(migrated,"1");
- logLine("Rampages v65");
+ logLine("Rampages v75");
  bool readOnce=true;
  for(;;){
    WAIT(0);
    InterlockedExchange(&statsEnabled,0);
    int press=InterlockedExchange(&key,0);
    auto p=PLAYER::PLAYER_PED_ID();
-   if(readOnce && exists(p) && !IS_ENTITY_DEAD(p)){reportBalance(false);readOnce=false;char status[144];snprintf(status,sizeof status,"Rampages v65 | $%d pending | %s",ledger.bank,ledger.sending?"Transfer unconfirmed - claims paused":"B near pickup to claim");announce(status,6.f);}
+   if(readOnce && exists(p) && !IS_ENTITY_DEAD(p)){
+     reportBalance(false);readOnce=false;
+     rampHud::note.set("Rampages ready",ledger.sending?"Transfer unconfirmed. Claims paused.":"$"+rampHud::number(ledger.bank)+" pending in BuckMe",3.f,rampHud::pink,"V75");
+   }
    if(recover && exists(p) && !IS_ENTITY_DEAD(p)){
      recoverLegacyLaw(p,recover);recover=0;
    }
 
    recoverLoan(p);
    cleanRoster();
+   nextPanel=-1;nextStats=false;
    if(active>=0) run(p);
    else if(exists(p)&&!IS_ENTITY_DEAD(p)) idle(p,press);
+   panelSite=nextPanel;panelStats=nextStats;
  }
 }
 static void OnKey(DWORD k,WORD,BYTE,BOOL,BOOL,BOOL was,BOOL up){
@@ -973,6 +1142,7 @@ BOOL WINAPI DllMain(HMODULE module, DWORD reason, LPVOID) {
         DisableThreadLibraryCalls(module);
         keyboardHandlerRegister(OnKey);
         scriptRegister(module, ScriptMain);
+        scriptRegister(module, HudMain);
     } else if (reason == DLL_PROCESS_DETACH) {
         scriptUnregister(module);
         keyboardHandlerUnregister(OnKey);

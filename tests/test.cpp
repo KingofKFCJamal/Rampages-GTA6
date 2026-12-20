@@ -98,7 +98,54 @@ bool checkCareer(){
  scope.observe(uintptr_t(records[2]),false);scope.valid=false;
  return !scope.clearNew() && records[2][52];
 }
+#define HUD_TEST
+static bool bounded=true;
+static std::string captions;
+void drawRect(float x,float y,float w,float h,unsigned){
+ bounded &= x>=0 && y>=0 && w>0 && h>0 && x+w<=1 && y+h<=1;
+}
+void drawText(const char* s,float x,float y,float size,unsigned,int align){
+ bounded &= x>=0 && x<=1 && y>=0 && y+size<=1 && size>0 && align>=0 && align<=2;
+ captions+=s;captions+='\n';
+}
+#include "hud.h"
+bool testHud(){
+ using namespace rampHud;
+ for(float ratio:{4.f/3,16.f/9,21.f/9}){
+   aspect=ratio;
+   for(Anchor pin: {Anchor{.5f,.72f},Anchor{.01f,.23f},Anchor{.99f,.97f}}){
+     Panel card(304,gold,&pin);
+     if(pin.x==.5f && (fabsf(card.x+card.px(193)-pin.x)>.0001f ||
+        fabsf(card.y+304*card.scale-(pin.y-.012f))>.0001f))return false;
+     pickup(sites[0],"KZ-59",120,true,true,true,59000,40000,false,true,&pin);
+     totals(sites[0],Career{},0,&pin);
+   }
+   if(Anchor{-.01f,.5f}.visible() || Anchor{.5f,1.1f}.visible())return false;
+   for(int i=0;i<countSites;i++){
+     auto s=sites[i];
+     Career c{};c.targets[i]=37;
+     captions.clear();totals(s,c,i);
+     if(captions.find(s.gang<0?"Vehicles destroyed":"Gang kills")==std::string::npos ||
+        captions.find("37")==std::string::npos)return false;
+     captions.clear();pickup(s,"KZ-59",120,false,false,false,0,0,false,false);
+     if(captions.find("View stats")!=std::string::npos)return false;
+     pickup(s,"KZ-59",120,true,true,true,59000,40000,false,true);
+     live(s,"KZ-59",60001,1,80,false);
+     live(s,"KZ-59",9900,2,10,true);
+     if(captions.find("TURN BACK")==std::string::npos || captions.find("1:01")==std::string::npos)return false;
+   }
+   captions.clear();
+   note.set("RAMPAGE FAILED","Time ran out.|Walk through the skull to retry.",5,alarm,"Key Lento",true);
+   note.draw();
+   if(captions.find("RAMPAGE FAILED\nTime ran out.")==std::string::npos)return false;
+   note.set("RAMPAGE PASSED","Replay for Gold in 1:00 or less.|+$40,000 pending in BuckMe",6,mint,"1 / 25 CLEARED",true);
+   note.draw();
+   if(captions.find("RAMPAGE PASSED\nReplay for Gold") == std::string::npos)return false;
+ }
+ return bounded && number(1000000)=="1,000,000" && elapsed(59005)=="0:59.005";
+}
 int main(int argc,char** argv){
+ if(!testHud()){puts("HUD checks failed");return 1;} puts("PASS: ViceHook HUD layouts, stats, warnings and results");
  if(!testGold(argc==3 && std::string(argv[1])=="--preview"?argv[2]:nullptr)) return 55;
  if(argc==2){
    Options o;o.read(argv[1]);
@@ -246,3 +293,37 @@ bool checkRoster(){
  return live.records.empty();
 }
 
+static_assert(creditKnockout(true,true,5000,false));
+static_assert(!creditKnockout(true,false,0,false));
+static_assert(!creditKnockout(true,true,5001,false));
+static_assert(!creditKnockout(true,true,250,true));
+static_assert(!creditKnockout(false,true,250,false));
+static_assert(!creditKnockout(false,true,1500,false));
+static_assert(!creditKnockout(false,true,5000,false));
+static_assert(gangIncapacitated(false,true,7,false));
+static_assert(gangIncapacitated(false,false,1,false));
+static_assert(gangIncapacitated(false,false,7,true));
+static_assert(!gangIncapacitated(false,false,0,false));
+static_assert(!gangIncapacitated(false,false,7,false));
+static_assert(!gangIncapacitated(true,true,1,true));
+static_assert(creditKnockout(gangIncapacitated(false,false,1,false),true,16,false));
+static_assert(!creditKnockout(gangIncapacitated(false,false,7,true),true,16,true));
+static_assert(gangIncapacitated(false,false,7,false,true,false));
+static_assert(gangIncapacitated(false,false,7,false,false,true));
+static_assert(!gangIncapacitated(true,false,7,false,true,true));
+constexpr bool checkFinisher(bool targeted,bool rising,int hp){
+ MeleeFinish m;
+ if(m.update(100,targeted,true,hp,true,true,false))return false;
+ return m.update(750,false,false,hp,false,true,rising);
+}
+static_assert(checkFinisher(true,false,15));
+static_assert(!checkFinisher(false,false,15));
+static_assert(!checkFinisher(true,true,15));
+static_assert(!checkFinisher(true,false,80));
+static_assert(rampHud::targetNear(400.f) && !rampHud::targetNear(401.f));
+static_assert(rampHud::targetActive(true,false,false,false,false));
+static_assert(!rampHud::targetActive(false,false,false,false,false));
+static_assert(!rampHud::targetActive(true,true,false,false,false));
+static_assert(!rampHud::targetActive(true,false,true,false,false));
+static_assert(!rampHud::targetActive(true,false,false,true,false));
+static_assert(!rampHud::targetActive(true,false,false,false,true));

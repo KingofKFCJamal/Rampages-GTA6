@@ -1,3 +1,11 @@
+# Rampages GTA6 1.3.0 (V75)
+
+- Gang missions now show moving minimap dots and overhead arrows for visible targets within 20 meters. Vehicle missions keep their existing behavior.
+- The pickup card and local stats float above the skull. The ViceHook HUD shows time, objective progress, the Gold countdown and boundary warnings.
+- Full-width result banners explain failures and show finish times, rewards and Gold replay targets.
+- Gang scoring checks for knockouts and incapacitation while replacements load. A temporary fall alone earns no credit.
+- Preserves V65 saves and existing controls.
+
 # Rampages GTA6 1.2.0 (V65)
 
 Gold completions keep the standard trophy layout with an optional per-marker yellow tint. Each site tracks its own kills or vehicles. The stats panel no longer shows attempts. Earn a one-time $40,000 gold bonus at each location. All 25 bonuses unlock the all-gold fanfare. Install Rampages-Gold.wav alongside the ASI.

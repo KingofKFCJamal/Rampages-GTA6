@@ -430,7 +430,7 @@ Result deposit(int amount,bool (*prepare)(),void (*serviceFrame)(),int& credited
 }  // namespace wallet
 
 // ============================================================================
-// GTA VI's native HUD toast (type-11 toast following VISE's GameUI bridge).
+// Native map helpers and shared game build checks.
 // ============================================================================
 #include "trophy.h"
 namespace gameHud {
@@ -456,7 +456,7 @@ using ToastCtorFn = void* (__fastcall*)(void*);
 static uint64_t g_base = 0;
 static int g_checked = 0;
 static bool g_ready = false;
-static bool g_faulted = false;
+
 
 static bool matches(uint32_t rva, const uint8_t* bytes, const uint8_t* mask, size_t count) {
     uint8_t current[16] = {};
@@ -476,7 +476,7 @@ static bool bind() {
         !wallet::peek(g_base + pe + 0x18 + 0x38, &imageSize, sizeof imageSize) ||
         stamp != 1794606036u || imageSize != wallet::kImageSize ||
         kUiLockRva >= imageSize || kUiLockRva + sizeof(uint64_t) > imageSize) {
-        logLine("Rampages HUD: unsupported game image; native toast disabled");
+        logLine("Rampages HUD: unsupported game image; map helpers disabled");
         return false;
     }
 
@@ -501,50 +501,9 @@ static bool bind() {
               matches(kLockRva, lock, lockMask, sizeof lock) &&
               matches(kUnlockRva, unlock, unlockMask, sizeof unlock) &&
               matches(kToastCtorRva, ctor, ctorMask, sizeof ctor);
-    if (!g_ready) logLine("Rampages HUD: 1.0.2.1 HUD signature mismatch; native toast disabled");
-    else logLine("Rampages HUD: bound to the game's native toast UI");
+    if (!g_ready) logLine("Rampages HUD: 1.0.2.1 HUD signature mismatch; map helpers disabled");
+    else logLine("Rampages HUD: bound map helpers");
     return g_ready;
-}
-
-static bool postToast(const char* text, float seconds) {
-    if (g_faulted || !bind() || !text || !text[0]) return false;
-    void* uiLock = reinterpret_cast<void*>(g_base + kUiLockRva);
-    void* manager = nullptr;
-    void* record = nullptr;
-    volatile LONG locked = 0;
-    volatile LONG posted = 0;
-    __try {
-        reinterpret_cast<LockFn>(g_base + kLockRva)(uiLock);
-        locked = 1;
-        manager = reinterpret_cast<ManagerFn>(g_base + kManagerRva)();
-        if (manager) {
-            record = reinterpret_cast<AllocateFn>(g_base + kAllocateRva)(kToastRecordSize);
-            if (record) {
-                reinterpret_cast<ToastCtorFn>(g_base + kToastCtorRva)(record);
-                *reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(record) + 0x34) = 0x68;
-                *reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(record) + 0x38) = 0;
-                *reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(record) + 0x3C) = 0;
-                *reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(record) + 0x40) = 0;
-                *reinterpret_cast<uint32_t*>(static_cast<uint8_t*>(record) + 0x48) = 11;
-                *reinterpret_cast<float*>(static_cast<uint8_t*>(record) + 0x4C) = seconds;
-                reinterpret_cast<SetStringFn>(g_base + kSetStringRva)(
-                    static_cast<uint8_t*>(record) + kToastTextOffset, text);
-                posted = reinterpret_cast<PostFn>(g_base + kPostRva)(manager, 11, record) != 0;
-            }
-        }
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        g_faulted = true;
-        logLine("Rampages HUD: native toast faulted; disabled for this session");
-    }
-    if (locked) {
-        __try {
-            reinterpret_cast<LockFn>(g_base + kUnlockRva)(uiLock);
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            g_faulted = true;
-            logLine("Rampages HUD: native toast unlock faulted; disabled for this session");
-        }
-    }
-    return posted != 0 && !g_faulted;
 }
 
 // Custom map blip display name — uses the exact 4 engine helpers invoked by

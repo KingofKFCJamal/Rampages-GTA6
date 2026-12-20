@@ -1,32 +1,32 @@
 # Rampages GTA6
 
-**1.2.0 | Build V65 | Windows x64 | Story mode**
+**1.3.0 | Build V75 | Windows x64 | Story mode**
 
 Find a skull, walk through the pickup and beat the two-minute clock. Each of the 25 locations gives you one weapon and an objective. With default settings, complete all 25 to earn $1,000,000 in first-clear rewards. Earn gold at all 25 for another $1,000,000.
 
 ## Installation
 
-V50 was tested on Vodka with game build 1.0.2.1 (1794606036) and ViceHook 0.6.1. Use offline story mode. V65 has automated tests and awaits gameplay verification.
+Use offline story mode on Vodka with game build 1.0.2.1 (1794606036). ViceHook 0.16.0 is recommended for the full HUD and moving markers. V75 passed automated checks. The new gang markers still need in-game verification.
 
 1. Close the game. Back up your story save and any existing Rampages.dat together.
 2. Install ViceHook separately from https://github.com/0x000NULL/vicehook if needed.
 3. Copy Rampages.asi into the same mods folder as ViceHook.dll. Replace the old ASI when upgrading and keep Rampages.dat.
-4. Launch the game. Look for the Rampages v65 notification and skull icons on the map.
+4. Launch the game. Look for the Rampages ready notification (V75) and skull icons on the map.
 
-The game creates Rampages.dat in the mods folder. That folder needs to be writable. Copy Rampages-Gold.wav beside the ASI for the all-gold fanfare. Without it, the Windows chime is used. Rampages.ini is optional. No separate images, overlay or trainer menu are needed.
+The game creates Rampages.dat in the mods folder. That folder needs to be writable. Copy Rampages-Gold.wav beside the ASI for the all-gold fanfare. Without it, the Windows chime is used. Rampages.ini is optional. Enable ViceHook's overlay for the timer, pickup prompts, stats and results. No separate image pack is needed.
 
 ## Playing
 
-A skull marks an unfinished location. A trophy marks a completed location. Approach on foot and walk within 1 meter of the pickup. If already inside, step back at least 2 meters and walk in again. Driving through it will not start a run.
+A skull marks an unfinished location. A trophy marks a completed location. Approach on foot to see the floating mission card above the skull. Walk within 1 meter of the pickup. If already inside, step back at least 2 meters and walk in again. Driving through it will not start a run.
 
 | Challenge | Goal in 2 minutes | Radius from pickup |
 | --- | --- | --- |
 | Gang | 10 to 20 targets depending on the assigned weapon | 100 m |
 | Vehicle | 15 vehicles | 150 m |
 
-The HUD shows time, progress and distance to the edge. You get a warning in the last 20 meters. Crossing the boundary immediately fails the run. Death, loss of the assigned equipment or running out of time also ends it. Return to retry. Replays can earn an unpaid gold bonus once per site.
+The HUD shows time, progress, the Gold countdown and distance to the edge. Results show why a run failed or how fast to replay for Gold. You get a warning in the last 20 meters. Crossing the boundary immediately fails the run. Death, loss of the assigned equipment or running out of time also ends it. Return to retry. Replays can earn an unpaid gold bonus once per site.
 
-The mod limits gang waves to five active targets. Only eligible kills count. Vehicle chains may miss credit if another actor destroys a vehicle. The mod attempts to return borrowed equipment and clean up its NPCs after each attempt.
+The mod limits gang waves to five active targets. With ViceHook 0.10.0 or newer, pink minimap dots follow active targets. Overhead arrows appear on visible targets within 20 meters. Only qualifying kills and game-confirmed knockouts or incapacitations with the assigned weapon count. Temporary knockdowns earn no credit. Vehicle chains may miss credit if another actor destroys a vehicle. The mod attempts to return borrowed equipment and clean up its NPCs after each attempt.
 
 ## Keyboard controls
 
@@ -63,7 +63,7 @@ Stay by the pickup during the brief pre-run check. On success, the mod only atte
 
 ## Rewards and saves
 
-Each site awards $40,000 once for a qualifying gold run, including replays. A first clear can earn both awards together. Older gold medals remain visible. Replay those sites with at least 60 seconds left to earn their new bonuses. The last of the 25 bonuses triggers the all-gold fanfare. Back up Rampages.dat before updating. V65 writes RP5, which earlier versions cannot read.
+Each site awards $40,000 once for a qualifying gold run, including replays. A first clear can earn both awards together. Older gold medals remain visible. Replay those sites with at least 60 seconds left to earn their new bonuses. The last of the 25 bonuses triggers the all-gold fanfare. Back up Rampages.dat before updating. V75 uses the same RP5 save format as V65. Versions before V65 cannot read RP5.
 
 By default, each new clear pays $3,000 times your total number of first clears. The 25th adds a $25,000 bonus. The pending balance lives in Rampages.dat and does not appear as a pending entry in the phone app.
 
